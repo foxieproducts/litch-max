@@ -16,6 +16,12 @@ ctest --test-dir build --output-on-failure
 
 In a CMake project, add this directory with `add_subdirectory` and link `litch_max::litch_max`. Set `BUILD_TESTING=OFF` when you only need the library. PlatformIO can use the included [library manifest](library.json).
 
+## Choosing the Classic evaluator in 1.1
+
+Set `SearchConfig::evaluationBackend` to `EvaluationBackend::Nnue` for the embedded h128-v4-i8 evaluator. Pass the same backend to `SearchWorkspace::FindImmediateCandidate` for an immediate legal move and to `Evaluate(position, backend)` for a static score. Positive scores favor the side to move and use Classic centipawns. Search applies draw and KPK rules separately. The original `EvaluationBackend::Handcrafted` remains the default and can be selected on the next search using the same workspace. Duck search uses its existing evaluator. [Classic search API](include/litch_max/classic_chess_search.hpp) · [Static evaluation](include/litch_max/classic_chess_evaluation.hpp)
+
+The library embeds all weights at build time. The normal CMake tests replay 6,074 scored positions from the production network and check make/unmake against a full refresh. The optional Rust tool regenerates the reference data with the pinned upstream engine. [Network identity and licenses](vendor/esp32-rust-chess/README.md) · [Reproducing the reference](tools/nnue_reference/README.md)
+
 ## Run the examples
 
 The [Classic example](examples/classic.cpp) plays `e2e4`, takes a position snapshot, searches for Black's reply and applies it to the game. The [Duck example](examples/duck.cpp) starts with the Duck on d4, plays a complete turn, then demonstrates a position where capturing the king ends the game immediately.
@@ -35,7 +41,7 @@ For a microcontroller build, see the [hardware and search tuning guide](docs/har
 
 ## Classic playing strength
 
-Litch-Max played 650 desktop games against Stockfish 17.1 to estimate the eleven Classic CPU levels in Litch 1.0. The desktop searches used work budgets measured on the ESP32-S3 board. Wins, draws and losses are from Litch-Max’s perspective. The table rounds Elo estimates and intervals to the nearest ten.
+The following calibration describes the original handcrafted engine in Litch 1.0. Its desktop runner played 650 games against Stockfish 17.1 with work budgets measured on the ESP32-S3 board. Wins, draws and losses are from Litch-Max’s perspective. The table rounds Elo estimates and intervals to the nearest ten.
 
 | Level | Board time limit | Stockfish setting (W–D–L) | Estimated Elo | Approx. 95% interval |
 | ---: | ---: | --- | ---: | ---: |

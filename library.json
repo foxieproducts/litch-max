@@ -1,6 +1,6 @@
 {
   "name": "litch-max",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "description": "Portable Classic and Duck chess rules and bounded search.",
   "keywords": ["chess", "duck-chess", "engine", "embedded"],
   "license": "MPL-2.0 AND MIT AND LicenseRef-micro-Max-Public-Domain",

@@ -6,11 +6,14 @@ Both sides appear in every output bucket. The positions include both castling
 directions, en passant and every quiet and capturing promotion for both colors.
 CTest replays the legal moves through Litch-Max and verifies every score plus
 a checkpoint over both 128-lane accumulators every 16 positions and at the end
-of each game. Eight additional cases exercise activation clipping at the limits
-of signed 16-bit arithmetic. The ordinary test runs offline with C++ alone.
+of each game. For the clipping checks, the oracle uses a synthetic transformer
+to set every White lane to −32,768 and every Black lane to 32,767. It then
+scores those lanes with the original production output layer for both turns
+in all eight buckets. The ordinary test runs offline with C++ alone.
 
-To reproduce the fixture, use Git, Python 3 and Rust 1.95 or later. Run from
-the Litch-Max repository root.
+The recorded fixture used Rust 1.95.0 (`59807616e`) on aarch64 macOS.
+With Git, Python 3 and that Rust toolchain on the path, run from the
+Litch-Max repository root.
 
 ```sh
 git clone https://github.com/j3corre/esp32-rust-chess.git /tmp/litch-nnue-upstream
@@ -21,6 +24,11 @@ python3 tools/nnue_reference/reference.py /tmp/litch-nnue-upstream
 The utility verifies the commit and network SHA-256, then builds the original
 `chess-core`, `chess-engine` and `nnue-core` crates using local paths and
 offline Cargo. Regeneration must reproduce the checked-in fixture byte for
-byte. Use `--score` to read one FEN per line from standard input and emit
+byte. The Rust rules engine emits legal seeded playouts and explicit special
+moves. Litch-Max reconstructs the positions independently from the root FEN
+and UCI move sequence. Each checkpoint hashes little-endian signed lane bytes
+in White, Black order using FNV-1a-64.
+
+Use `--score` to read one FEN per line from standard input and emit
 the upstream score for each position. Use `--write` to replace the fixture
 when intentionally updating it.

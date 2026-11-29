@@ -4,15 +4,36 @@
 
 The Foxie Litch board uses Espressif's ESP32-S3-MINI-1-N8 module. Its two 32-bit Xtensa LX7 cores run at up to 240 MHz. The chip has 512 KB of SRAM, and the N8 module has 8 MB of flash and no PSRAM. A search runs on one worker. The board also needs internal RAM for Bluetooth, board I/O and the rest of the firmware. [Espressif module datasheet, sections 1.1–1.2](https://documentation.espressif.com/esp32-s3-mini-1_mini-1u_datasheet_en.html)
 
-| Memory to budget | Bytes on ESP32-S3 | What it covers |
-| --- | ---: | --- |
-| Shared workspace reservation | 12,112 | One 8-byte-aligned owner, including Classic frames, all 512 ordinary cache entries and 128 tactical entries |
-| Duck search scratch | 5,568 | Space used within that reservation during a full Duck turn |
-| Board firmware search worker stack | 8,192 | Separate firmware allocation shared by the two search modes |
+| ESP32-S3 memory, bytes | Shipped engine at `9594558` | Litch-Max 1.1 | Use |
+| --- | ---: | ---: | --- |
+| Shared workspace | 12,112 | 11,600 | Classic or Duck, including all 512 ordinary and 128 tactical cache entries in Classic |
+| Duck search scratch | 5,568 | 5,568 | Part of the shared workspace during a full Duck turn |
+| Firmware search worker stack | 8,192 | 8,192 | Separate allocation shared by the two search modes |
+| NNUE weight tensors in mapped flash | 0 | 100,640 | Read-only typed weights and biases |
 
-The firmware engine owns one workspace for its lifetime. Its 12,112 bytes remain reserved while idle and during either search. Classic and Duck use the same storage in turn and make no heap requests. Each simultaneous search needs a separate owner. Keep the workspace outside the board worker's stack. `sizeof(SearchWorkspace)` gives the reservation for your target. `RequiredBytes()` and `DuckRequiredBytes()` give the scratch used by each variant. [Workspace and result types](../include/litch_max/classic_chess_search.hpp)
+The firmware engine reserves one workspace for its lifetime. Litch-Max 1.1 aligns it to 16 bytes and keeps one pair of 128-lane int16 accumulators inside it. Separating the full 64-bit cache keys from their six-byte payloads recovers 1,024 bytes. Classic and Duck use the same storage in turn and make no heap requests. Each simultaneous search needs a separate owner. Keep the workspace outside the board worker's stack. `sizeof(SearchWorkspace)` gives the reservation for your target. `RequiredBytes()` and `DuckRequiredBytes()` give the scratch used by each variant. [Workspace and result types](../include/litch_max/classic_chess_search.hpp)
 
 Pass that workspace in `DuckChessSearchConfig::workspace` for a full Duck turn on a small task stack. The convenience call without an owner uses 5,568 bytes of automatic scratch on Xtensa, in addition to ordinary call frames. Duck placement requires no search workspace. [Duck search configuration](../include/litch_max/duck_chess_search.hpp)
+
+### ESP32-S3 vector kernels
+
+Scalar NNUE works on native hosts, S3 and C3. An S3 qualification build can define `LITCH_MAX_ENABLE_S3_PIE=1` and create an `NnuePieTaskScope` on its pinned search worker. The first scope per core tests signed feature replacement and clipped output reduction against independent scalar arithmetic. The kernels run only for that registered task, with aligned buffers and a passing self-test. Reading `NnuePieStatus(core)` reports availability, test progress, success or failure. Removing the build flag selects scalar inference. [Acceleration API](../include/litch_max/classic_chess_acceleration.hpp) · [Kernel implementation](../src/classic_chess_nnue_pie.cpp)
+
+The board uses Arduino-ESP32 2.0.17 and ESP-IDF 4.4.7 with FreeRTOS. Its linked `_xt_coproc_exc` handler saves and restores q0–q7 and both ACCX halves on a CP3 ownership change. The interrupt dispatcher preserves the interrupted thread's shift and loop state. The kernels let FreeRTOS acquire CP3 on first use, and return before a voluntary yield. Interrupt handlers cannot call the kernels. The firmware's search worker runs at priority 2 on core 0 alongside BLE. Other callers, including immediate evaluation on the board loop, retain scalar inference. Builds using another SDK version require a fresh context-switch audit. [Espressif task and interrupt port](https://github.com/espressif/esp-idf/blob/v4.4.7/components/freertos/port/xtensa/portasm.S) · [Coprocessor exception handler](https://github.com/espressif/esp-idf/blob/v4.4.7/components/freertos/port/xtensa/xtensa_vectors.S) · [Espressif S3 register save macros](https://github.com/espressif/esp-idf/blob/v4.4.7/components/xtensa/esp32s3/include/xtensa/config/tie-asm.h) · [Original MIT kernels](https://github.com/j3corre/esp32-rust-chess/blob/86d351b5ce89d990fbda38f4ac86dda63473ddb5/crates/nnue-core/src/pie.rs)
+
+The opt-in kernel object uses 16 bytes of writable state. Xtensa GCC 8.4.0 reports a 320-byte arithmetic self-test frame and a 32-byte frame per kernel at `-Os`. A complete board search includes other stack frames. Read its high-water mark with Bluetooth and normal board services active. Private firmware built with `LITCH_S3_PIE_STRESS=1` adds a `game bench pie` diagnostic after an NNUE worker search. A higher-priority task takes CP3 between the test task's register loads and stores on core 0. A successful `game bench status` reports `pie_stress=passed checked_rounds=64`. A register mismatch disables acceleration for that core. Take available-heap measurements after the two diagnostic tasks finish.
+
+### Accumulator depth experiment
+
+A host trial compared bounded lazy stacks against one in-place accumulator at engine `706660e`, before cache compaction. Twelve interleaved Release runs per configuration used the six board benchmark positions, a limit of 65,536 nodes per position, a preliminary root and maximum depth 24. Every run produced the same six moves, scores, completed depths and 327,843 total nodes. A lazy level recorded the piece changes and materialized them on first evaluation. Above its limit, the trial updated and reversed the deepest slot in place.
+
+| Accumulator slots | Xtensa Classic state bytes | Feature-pair row loads per panel | Median host panel, ms |
+| ---: | ---: | ---: | ---: |
+| 1, eager | 12,624 | 2,078,945 | 143.4 |
+| 4, lazy | 14,272 | 2,014,510 | 144.1 |
+| 32, lazy | 29,328 | 767,719 | 138.1 |
+
+The 32-slot trial added 16,704 bytes to save 5.3 ms on this host panel. The 4-slot trial added 1,648 bytes and showed no host speedup. The tight internal-RAM budget favors the single in-place accumulator in the firmware candidate.
 
 ## What the board measured
 

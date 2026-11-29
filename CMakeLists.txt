@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(litch_max VERSION 0.1.0 LANGUAGES C CXX)
+project(litch_max VERSION 1.1.0 LANGUAGES C CXX)
 
 file(GLOB LITCH_MAX_SOURCES CONFIGURE_DEPENDS "src/*.cpp")
 set(MCU_MAX_SOURCES
