@@ -38,7 +38,25 @@ def source_limits(source):
     return limits
 
 
-def frame_sizes(lines, engine_only):
+def clone_names(objdump, elf):
+    # Xtensa GCC 15 appends $isra$0 to an Itanium name. objdump -C leaves
+    # the entire symbol mangled; demangle its original name with the same tools.
+    table = subprocess.check_output([objdump, "-t", str(elf)], text=True)
+    symbols = sorted({fields[-1] for line in table.splitlines() if "$" in line
+                      and (fields := line.split()) and fields[-1].startswith("_Z")
+                      and "$" in fields[-1]})
+    if not symbols:
+        return {}
+    filt = str(objdump).removesuffix("objdump") + "c++filt"
+    originals = [symbol.split("$", 1)[0] for symbol in symbols]
+    decoded = subprocess.check_output([filt], input="\n".join(originals) + "\n",
+                                      text=True).splitlines()
+    if len(decoded) != len(symbols):
+        raise ValueError("incomplete Xtensa symbol demangling")
+    return dict(zip(symbols, decoded))
+
+
+def frame_sizes(lines, engine_only, clones=None):
     wanted = {name: SEARCH + name + "(" for name in RECURSIVE}
     if not engine_only:
         wanted.update(OUTER)
@@ -47,7 +65,7 @@ def frame_sizes(lines, engine_only):
     for line in lines:
         symbol = SYMBOL.match(line)
         if symbol:
-            name = symbol[1]
+            name = clones.get(symbol[1], symbol[1]) if clones else symbol[1]
             current = None if "::{lambda" in name else next(
                 (key for key, prefix in wanted.items() if name.startswith(prefix)), None)
             if current:
@@ -97,13 +115,14 @@ def main():
     args = parser.parse_args()
     try:
         limits = source_limits(SOURCE.read_text())
+        clones = clone_names(args.objdump, args.elf)
         with subprocess.Popen([args.objdump, "-d", "-C", str(args.elf)], stdout=subprocess.PIPE,
                               text=True) as process:
-            frames = frame_sizes(process.stdout, args.engine_only)
+            frames = frame_sizes(process.stdout, args.engine_only, clones)
             if process.wait():
                 raise ValueError("Xtensa disassembly failed")
         verify(frames, limits, args.engine_only, args.worker_stack)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(f"S3 stack check failed: {error}")
 
 

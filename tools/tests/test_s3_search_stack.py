@@ -23,6 +23,17 @@ class SearchStackTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "AlphaBeta uses .* above"):
                 stack.verify(self.frames(charge + 16), limits, True, 8192)
 
+    def test_xtensa_dollar_clone_keeps_stack_and_duplicate_checks(self):
+        raw = "_ZN9litch_max13classic_chess9rust_port12_GLOBAL__N_16Search9AlphaBetaEi$isra$0"
+        clones = {raw: stack.SEARCH + "AlphaBeta(int)"}
+        body = [f"00000000 <{raw}>:", "0: entry a1, 256",
+                f"00000010 <{stack.SEARCH}Quiescence(int)>:", "10: entry a1, 144"]
+        self.assertEqual(stack.frame_sizes(body, True, clones)["AlphaBeta"], 256)
+        with self.assertRaisesRegex(ValueError, "multiple bodies for AlphaBeta"):
+            stack.frame_sizes(body + [f"00000020 <{clones[raw]}>:"], True, clones)
+        with self.assertRaisesRegex(ValueError, "additional stack-pointer"):
+            stack.frame_sizes(body[:2] + ["4: addi a1, a1, -32"] + body[2:], True, clones)
+
 
 if __name__ == "__main__":
     unittest.main()
