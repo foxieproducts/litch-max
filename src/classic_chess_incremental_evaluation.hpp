@@ -39,6 +39,9 @@ public:
     void MadeChild(const mcumax_position& child, const mcumax_position_undo& undo);
     void UnmakingChild(const mcumax_position& child, const mcumax_position_undo& undo);
     int Evaluate(const mcumax_position& position) const;
+    bool NnueHasAtMostThreePieces() const {
+        return m_backend == EvaluationBackend::Nnue && m_nnue.pieceCount <= 3U;
+    }
 private:
     union {
         EvaluationTerms m_terms;

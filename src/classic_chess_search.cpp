@@ -18,7 +18,7 @@ namespace litch_max::classic_chess {
 namespace {
 constexpr uint8_t MAX_PLY = 32U;
 static_assert(MAX_PLY <= 32U, "Tactical cache tags retain five ply bits");
-constexpr int MATE = 30000;
+constexpr int MATE = internal::MATE_SCORE;
 constexpr int INFINITY_SCORE = 31000;
 constexpr mcumax_position_move INVALID{MCUMAX_SQUARE_INVALID, MCUMAX_SQUARE_INVALID, 0U};
 
@@ -115,7 +115,8 @@ struct ClassicState {
     }
 
     int LeafScore(const uint8_t ply) const {
-        return hypotheticalRoot != 0U ? evaluation.Evaluate(position) : internal::EvaluateEndgame(position, halfmoves[ply], evaluation);
+        return hypotheticalRoot != 0U ? evaluation.Evaluate(position) :
+            internal::EvaluateEndgame(position, halfmoves[ply], evaluation, config.majorPieceConversion);
     }
 
     void UnmakeChild(const Frame& frame) {

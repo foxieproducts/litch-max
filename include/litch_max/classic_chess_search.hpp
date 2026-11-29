@@ -63,6 +63,8 @@ struct SearchConfig {
     ThinkProgressObserver progressObserver{};
     ThinkCandidateObserver candidateObserver{};
     EvaluationBackend evaluationBackend = EvaluationBackend::Handcrafted;
+    // Guide NNUE leaves in KQK and KRK toward mate using king geometry.
+    bool majorPieceConversion = false;
 };
 
 struct SearchResult {
@@ -101,6 +103,8 @@ public:
     // Synchronous Seed ranking can reuse the idle reservation on small task stacks.
     bool FindImmediateCandidate(const mcumax_position& position, ThinkCandidate& out,
                                 EvaluationBackend backend = EvaluationBackend::Handcrafted);
+    bool FindImmediateCandidate(const mcumax_position& position, ThinkCandidate& out,
+                                const SearchConfig& config);
     // Only the current variant owns scratch. Duck depth counts complete
     // chess-move/duck-placement turns and uses its own production rules.
     bool RunDuck(const char* fen, uint8_t duck, const DuckChessSearchConfig& config,

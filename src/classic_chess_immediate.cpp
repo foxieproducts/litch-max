@@ -1,5 +1,5 @@
 #include "litch_max/classic_chess_search.hpp"
-#include "classic_chess_incremental_evaluation.hpp"
+#include "classic_chess_endgame_evaluation.hpp"
 #include <limits>
 #include <new>
 #include <type_traits>
@@ -16,19 +16,41 @@ char PromotionChar(const uint8_t piece) {
     }
 }
 
-bool RankImmediate(mcumax_position& root, ThinkCandidate& out,
-                   const EvaluationBackend backend, internal::EvaluationState& evaluation) {
+int SeedLeaf(mcumax_position& child, const internal::EvaluationState& evaluation,
+             const bool conversion, const bool fiftyMoveDraw) {
+    if (!conversion) return evaluation.Evaluate(child);
+    int score = 0;
+    const bool major = internal::TryMajorPieceConversion(child, evaluation, score);
+    if (major || fiftyMoveDraw) {
+        if (!mcumax_position_any_legal(&child))
+            return mcumax_position_is_check(&child, child.side) ? -internal::MATE_SCORE + 1 : 0;
+        return fiftyMoveDraw ? 0 : score;
+    }
+    if (evaluation.NnueHasAtMostThreePieces() && internal::DeadMaterial(child)) return 0;
+    return evaluation.Evaluate(child);
+}
+
+bool RankImmediate(mcumax_position& root, ThinkCandidate& out, const EvaluationBackend backend,
+                   internal::EvaluationState& evaluation, bool conversion = false,
+                   uint16_t reversibleHalfmoves = KPK_HALFMOVE_UNKNOWN) {
     out = ThinkCandidate{};
     evaluation.Reset(root, backend);
+    conversion = conversion && backend == EvaluationBackend::Nnue;
+    const bool knownClock = reversibleHalfmoves != KPK_HALFMOVE_UNKNOWN;
+    if (conversion && ((knownClock && reversibleHalfmoves >= 100U) ||
+        (evaluation.NnueHasAtMostThreePieces() && internal::DeadMaterial(root)))) return false;
+    const bool drawOnQuiet = conversion && knownClock && reversibleHalfmoves == 99U;
     mcumax_position_iterator iterator{};
     mcumax_position_iterator_init(&iterator);
     mcumax_position_move move{};
     int bestScore = std::numeric_limits<int>::min();
     while (mcumax_position_iterator_next(&root, &iterator, &move)) {
+        const bool fiftyMoveDraw = drawOnQuiet && (root.board[move.from] & 7U) > MCUMAX_PAWN_DOWNSTREAM &&
+            root.board[move.to] == 0U;
         mcumax_position_undo undo{};
         if (!mcumax_position_make_generated(&root, move, &undo)) continue;
         evaluation.MadeChild(root, undo);
-        const int score = -evaluation.Evaluate(root);
+        const int score = -SeedLeaf(root, evaluation, conversion, fiftyMoveDraw);
         evaluation.UnmakingChild(root, undo);
         mcumax_position_unmake(&root, &undo);
         if (out.IsAvailable() && score <= bestScore) continue;
@@ -60,12 +82,20 @@ bool FindImmediateCandidate(mcumax_position root, ThinkCandidate& out, const Eva
 
 bool SearchWorkspace::FindImmediateCandidate(const mcumax_position& position, ThinkCandidate& out,
                                              const EvaluationBackend backend) {
+    SearchConfig config;
+    config.evaluationBackend = backend;
+    return FindImmediateCandidate(position, out, config);
+}
+
+bool SearchWorkspace::FindImmediateCandidate(const mcumax_position& position, ThinkCandidate& out,
+                                             const SearchConfig& config) {
     static_assert(sizeof(internal::EvaluationState) <= sizeof(m_storage));
     static_assert(alignof(internal::EvaluationState) <= alignof(SearchWorkspace));
     static_assert(std::is_trivially_destructible_v<internal::EvaluationState>);
     auto* evaluation = ::new (m_storage) internal::EvaluationState;
     auto root = position;
-    return RankImmediate(root, out, backend, *evaluation);
+    return RankImmediate(root, out, config.evaluationBackend, *evaluation,
+                         config.majorPieceConversion, config.reversibleHalfmoves);
 }
 
 } // namespace litch_max::classic_chess

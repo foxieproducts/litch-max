@@ -43,6 +43,7 @@ if(BUILD_TESTING)
 
     foreach(suite IN ITEMS
             classic_kpk
+            classic_major_piece_conversion
             classic_nnue_incremental
             classic_opening_book
             classic_repetition_key
