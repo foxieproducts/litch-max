@@ -74,6 +74,10 @@ struct ClassicState {
     SearchConfig config{};
     SearchResult completed{};
     std::array<Frame, MAX_PLY> frames{};
+    bool stopped = false;
+    // Nonzero only inside the complete hypothetical-pass subtree. Bounds,
+    // move-cache traffic and killer writes are disabled until it unwinds.
+    uint8_t hypotheticalRoot = 0U;
     internal::RepetitionPath<MAX_PLY> repetition;
     std::array<uint16_t, MAX_PLY> halfmoves{};
     // A separate naturally aligned key array avoids padding each 6-byte payload
@@ -81,13 +85,9 @@ struct ClassicState {
     std::array<uint64_t, CACHE_CAPACITY> cacheKeys{};
     std::array<CacheEntry, CACHE_CAPACITY> cache{};
     internal::QuiescenceCache quiescenceCache;
-    internal::EvaluationState evaluation;
     uint32_t nodes = 0U;
     uint32_t horizonNodes = 0U;
-    bool stopped = false;
-    // Nonzero only inside the complete hypothetical-pass subtree. Bounds,
-    // move-cache traffic and killer writes are disabled until it unwinds.
-    uint8_t hypotheticalRoot = 0U;
+    internal::EvaluationState evaluation;
 
     static size_t CacheIndex(const uint64_t key) {
         return key & (CACHE_CAPACITY - 1U);

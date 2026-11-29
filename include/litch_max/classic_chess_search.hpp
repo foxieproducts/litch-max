@@ -80,8 +80,6 @@ struct SearchResult {
     uint8_t completedDepth = 0U;
     uint32_t nodes = 0U;
     uint32_t horizonNodes = 0U;
-    // Legal static leaves reached when the Rust search exhausted its stack budget.
-    uint32_t stackLimitedNodes = 0U;
     uint32_t cacheOrderHits = 0U;
     uint32_t cacheCutoffs = 0U;
     uint32_t reversibleBoundRefusals = 0U;
@@ -97,6 +95,8 @@ struct SearchResult {
     // Retained for API compatibility. Caller-owned scratch needs no allocation.
     uint16_t allocationFailureBytes = 0U;
     uint8_t allocationFailureOrdinal = 0U;
+    // Legal static leaves reached when the Rust search exhausted its stack budget.
+    uint32_t stackLimitedNodes = 0U;
 };
 
 // One caller-owned buffer serves one search at a time. Keep it outside small
