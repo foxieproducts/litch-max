@@ -32,3 +32,68 @@ in White, Black order using FNV-1a-64.
 Use `--score` to read one FEN per line from standard input and emit
 the upstream score for each position. Use `--write` to replace the fixture
 when intentionally updating it.
+
+## Original Rust search
+
+The same checkout and toolchain can build the original host UCI interface and a
+one-shot comparison tool. The build invokes the three local crates and the
+original `chess-engine/build.rs`, including its production network selection
+and 64 × 64 late-move reduction table. The binary has no runtime data files.
+
+```sh
+python3 tools/nnue_reference/reference.py /tmp/litch-nnue-upstream --build-search /tmp/rust-search
+/tmp/rust-search search nodes 5000 1365 1 startpos
+/tmp/rust-search search depth 3 1365 1024 startpos
+/tmp/rust-search see '4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1' e4d5
+/tmp/rust-search eval startpos
+/tmp/rust-search lmr | shasum -a 256
+/tmp/rust-search config
+```
+
+The `search` arguments are the limit type and value, TT entry count, polling
+interval in nodes, root FEN (or `startpos`), then optional legal UCI moves
+whose preceding positions are retained for repetition detection. Each process
+starts with empty tables. The examples give e2e4 at +41 centipawns, completed
+depth 5 and 5,000 nodes, and d2d4 at +22, depth 3 and 589 nodes. The first
+5,000 nodes include a partial depth 6; `completed_nodes` reports 4,206.
+Search scores are signed for the side to move. The SEE example scores +100.
+Omit the move to print SEE for all legal moves. The `eval` command prints
+the raw NNUE and the optional endgame score separately.
+
+`lmr` writes 4,096 raw bytes, one row per depth from 0 through 63, with
+columns indexed by move number from 0 through 63. Its SHA-256 is
+`1bc51698cb2a3c78ea67fb4aecaae2818ef1a2d7c5cc1789822b1a9f377b091a`.
+`config` reads the engine's original eight level limits, SEE piece values and
+compiled type sizes. The pinned host search tables use 75,376 bytes and each
+TT entry uses 12 bytes on aarch64 macOS.
+
+With no arguments the executable runs the original `sim/src/uci.rs`. It
+defaults to one thread and 16 MiB of hash memory. Use
+`setoption name TTEntries value 1365` to match the upstream S3 without PSRAM.
+Upstream host UCI polls at 1,024-node intervals and the upstream firmware polls
+every 128 nodes. A node limit can overrun to the next poll or finish during a
+completed iteration. The one-shot node example polls every node. For interactive
+runs use a UCI controller that waits for `bestmove` before sending `quit`.
+The S3 TT and polling settings come from [chip.rs](https://github.com/j3corre/esp32-rust-chess/blob/86d351b5ce89d990fbda38f4ac86dda63473ddb5/firmware/src/chip.rs)
+and [engine_thread.rs](https://github.com/j3corre/esp32-rust-chess/blob/86d351b5ce89d990fbda38f4ac86dda63473ddb5/firmware/src/engine_thread.rs).
+
+### Move-ordering probe
+
+The upstream cutoff-history updater and move scorer are private Rust methods.
+`--build-order` copies the three verified crates to a temporary build directory
+and appends a host-only child module declaration to the copy of `search.rs`.
+The probe invokes the original methods there. The ordinary UCI build takes its
+sources directly from the verified checkout.
+
+```sh
+python3 tools/nnue_reference/reference.py /tmp/litch-nnue-upstream --build-order /tmp/rust-order
+/tmp/rust-order startpos - 4 d2d4,e2e4 d2d4,e2e4,b1c3
+```
+
+The arguments are a FEN or `startpos`, the previous UCI move or `-`, depth,
+a comma-separated list of tried moves ending with the cutoff (or `-`), and a
+comma-separated list of moves to score. All moves other than the preceding
+move must be legal in the supplied position. The updater and scorer use the
+preceding move's target square. Two optional final arguments select up to two
+preferred moves (or `-`) and a repetition count for the same history update.
+The example returns −190 for d2d4, +190 for e2e4 and 0 for b1c3.
