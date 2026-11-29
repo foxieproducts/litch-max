@@ -91,6 +91,28 @@ runs use a UCI controller that waits for `bestmove` before sending `quit`.
 The S3 TT and polling settings come from [chip.rs](https://github.com/j3corre/esp32-rust-chess/blob/86d351b5ce89d990fbda38f4ac86dda63473ddb5/firmware/src/chip.rs)
 and [engine_thread.rs](https://github.com/j3corre/esp32-rust-chess/blob/86d351b5ce89d990fbda38f4ac86dda63473ddb5/firmware/src/engine_thread.rs).
 
+### Exact bounded mate proof
+
+`mate COLOR PLIES FEN [MOVE ...]` asks whether the named side can force
+checkmate within the given number of half-moves after the optional moves.
+It uses the original `chess-core` legal moves and game outcomes. One
+attacking continuation must succeed against every legal defense. The FEN
+supplies the fifty-move clock, and the supplied moves supply repetition history.
+
+```sh
+defense_fen='r1b2rk1/ppp2ppp/8/1NbBp3/2QnPn2/8/PPPP1PqP/1RB1K2R w K - 0 12'
+for move in c4f1 b5d4 h1f1; do
+    /tmp/rust-search mate black 7 "$defense_fen" "$move"
+done
+/tmp/rust-search mate black 6 "$defense_fen" h1f1 g2f3
+/tmp/rust-search mate black 4 "$defense_fen" h1f1 g2f3
+```
+
+At seven plies the two accepted White defenses, c4f1 and b5d4, return
+`forced false`. After h1f1 the answer is true. Black's g2f3 then forces mate
+against all 29 legal White replies within six more plies. The four-ply check
+returns false. These are bounded results for the specified position.
+
 ### Move-ordering probe
 
 The upstream cutoff-history updater and move scorer are private Rust methods.

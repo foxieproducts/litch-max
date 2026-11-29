@@ -1,11 +1,11 @@
 //! Command-line access to the pinned upstream engine. UCI handling is upstream's own module.
-use chess_core::{Move, Position, legal_moves, parse_uci};
+use chess_core::{Color, GameStatus, Move, Position, game_status, legal_moves, parse_uci};
 use chess_engine::{Engine, IterationInfo, SearchHooks, SearchLimits, SearchTables, TtEntry};
 use std::io::{self, BufRead, Write};
 use std::mem::size_of;
 use std::time::Instant;
 
-const USAGE: &str = "usage: reference [uci | config | lmr | eval FEN | endgames | see FEN [MOVE] | search nodes|depth LIMIT TT_ENTRIES CHECK_INTERVAL FEN [MOVE ...]]";
+const USAGE: &str = "usage: reference [uci | config | lmr | eval FEN | endgames | see FEN [MOVE] | mate white|black PLIES FEN [MOVE ...] | search nodes|depth LIMIT TT_ENTRIES CHECK_INTERVAL FEN [MOVE ...]]";
 
 fn position(fen: &str) -> Result<Position, String> {
     if fen == "startpos" {
@@ -16,6 +16,62 @@ fn position(fen: &str) -> Result<Position, String> {
 
 fn legal_move(pos: &Position, text: &str) -> Result<Move, String> {
     parse_uci(pos, text).ok_or_else(|| format!("illegal move {text}"))
+}
+
+fn replay(fen: &str, moves: &[String], require_ongoing: bool) -> Result<(Position, Vec<u64>), String> {
+    let mut pos = position(fen)?;
+    let mut history = Vec::with_capacity(moves.len());
+    for text in moves {
+        if require_ongoing && game_status(&pos, &history).is_over() {
+            return Err(format!("game ended before {text}"));
+        }
+        let mv = legal_move(&pos, text)?;
+        history.push(pos.hash());
+        pos = pos.make_move(mv);
+    }
+    Ok((pos, history))
+}
+
+fn forces_mate(pos: &Position, attacker: Color, left: u8, history: &mut Vec<u64>, nodes: &mut u64) -> bool {
+    *nodes += 1;
+    let attacking = pos.side_to_move() == attacker;
+    if left == 0 && (attacking || !pos.in_check()) {
+        return false;
+    }
+    match game_status(pos, history) {
+        GameStatus::Checkmate { winner } => return winner == attacker,
+        GameStatus::Ongoing if left > 0 => {}
+        _ => return false,
+    }
+    let mut choices: Vec<_> = legal_moves(pos).as_slice().iter()
+        .map(|&mv| (mv, pos.make_move(mv))).collect();
+    choices.sort_by_key(|(mv, child)| (!child.in_check(), !mv.is_capture()));
+    history.push(pos.hash());
+    // One successful attacking line suffices. Every legal defense must lose.
+    let result = if attacking {
+        choices.iter().any(|(_, child)| (left != 1 || child.in_check())
+            && forces_mate(child, attacker, left - 1, history, nodes))
+    } else {
+        choices.iter().all(|(_, child)| forces_mate(child, attacker, left - 1, history, nodes))
+    };
+    history.pop();
+    result
+}
+
+fn mate(args: &[String]) -> Result<(), String> {
+    let [color, plies, fen, moves @ ..] = args else { return Err(USAGE.into()); };
+    let attacker = match color.as_str() {
+        "white" => Color::White,
+        "black" => Color::Black,
+        _ => return Err(USAGE.into()),
+    };
+    let plies = plies.parse::<u8>().map_err(|_| "invalid proof horizon in plies")?;
+    let (pos, mut history) = replay(fen, moves, true)?;
+    let mut nodes = 0;
+    let forced = forces_mate(&pos, attacker, plies, &mut history, &mut nodes);
+    println!("forced {forced} attacker {color} plies {plies} legal_moves {} nodes {nodes}",
+             legal_moves(&pos).as_slice().len());
+    Ok(())
 }
 
 struct Clock {
@@ -53,13 +109,7 @@ fn search(args: &[String]) -> Result<(), String> {
     if entries == 0 || entries > 100_000_000 || interval == 0 {
         return Err("TT entries must be 1..100000000, check interval must be positive".into());
     }
-    let mut pos = position(fen)?;
-    let mut history = Vec::with_capacity(moves.len());
-    for text in moves {
-        let mv = legal_move(&pos, text)?;
-        history.push(pos.hash());
-        pos = pos.make_move(mv);
-    }
+    let (pos, history) = replay(fen, moves, false)?;
     let mut tables = Box::new(SearchTables::new());
     let mut tt = vec![TtEntry::EMPTY; entries];
     let mut clock = Clock { start: Instant::now(), interval, completed_nodes: 0 };
@@ -116,6 +166,7 @@ fn dispatch(args: &[String]) -> Result<(), String> {
             }
         }
         Some("search") => return search(&args[1..]),
+        Some("mate") => return mate(&args[1..]),
         _ => return Err(USAGE.into()),
     }
     Ok(())
