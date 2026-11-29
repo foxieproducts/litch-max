@@ -35,6 +35,12 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME nnue_network_embedding
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/nnue/embed_network.py" --check)
+    endif()
+
     foreach(suite IN ITEMS
             classic_kpk
             classic_opening_book
@@ -48,6 +54,12 @@ if(BUILD_TESTING)
         add_test(NAME ${suite} COMMAND test_${suite})
     endforeach()
     target_sources(test_classic_search PRIVATE test/support/allocation_probe.cpp)
+
+    add_executable(test_classic_nnue_reference test/test_classic_nnue_reference/test_main.cpp)
+    target_link_libraries(test_classic_nnue_reference PRIVATE litch_max::litch_max)
+    target_include_directories(test_classic_nnue_reference PRIVATE src)
+    add_test(NAME classic_nnue_reference COMMAND test_classic_nnue_reference
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/test_classic_nnue_reference/production.txt")
 
     # Compile each vendor suite against the C sources, retaining the upstream
     # platform-hook test's forced configuration independently of the library.
