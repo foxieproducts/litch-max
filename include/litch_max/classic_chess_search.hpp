@@ -122,7 +122,7 @@ public:
 private:
     // 64-bit hosts have wider callback pointers. Both layouts are checked
     // against the production state types in the implementation.
-    alignas(16) std::byte m_storage[sizeof(void*) == 4 ? 12624U : 12672U];
+    alignas(16) std::byte m_storage[sizeof(void*) == 4 ? 11600U : 11648U];
 };
 
 } // namespace litch_max::classic_chess

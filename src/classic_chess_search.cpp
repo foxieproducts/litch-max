@@ -36,14 +36,28 @@ char PromotionChar(const uint8_t piece) {
 
 enum class Bound : uint8_t { None, Exact, Lower, Upper };
 struct CacheEntry {
-    uint64_t key = 0U;
     int16_t score = 0;
-    mcumax_position_move move = INVALID;
-    uint8_t depth = 0U;
-    uint8_t ply = 0U;
-    Bound bound = Bound::None;
+    uint8_t from = INVALID.from;
+    uint8_t to = INVALID.to;
+    uint8_t plyAndPromotion = 0U;
+    uint8_t depthAndBound = 0U;
+
+    static constexpr CacheEntry Encode(mcumax_position_move move, int score, uint8_t depth,
+                                       uint8_t ply, Bound bound) {
+        return {static_cast<int16_t>(score), move.from, move.to,
+                static_cast<uint8_t>((ply << 3U) | move.promotion),
+                static_cast<uint8_t>((depth << 2U) | static_cast<uint8_t>(bound))};
+    }
+    constexpr mcumax_position_move Move() const {
+        return {from, to, static_cast<uint8_t>(plyAndPromotion & 7U)};
+    }
+    constexpr bool Matches(uint8_t depth, uint8_t ply) const {
+        return (depthAndBound >> 2U) == depth && (plyAndPromotion >> 3U) == ply;
+    }
+    constexpr Bound GetBound() const { return static_cast<Bound>(depthAndBound & 3U); }
 };
-static_assert(sizeof(CacheEntry) == 16U, "Classic cache entries must stay compact");
+static_assert(MAX_PLY <= 32U && MCUMAX_QUEEN <= 7U && static_cast<uint8_t>(Bound::Upper) <= 3U);
+static_assert(sizeof(CacheEntry) == 6U);
 // Leave internal RAM for BLE discovery and persistence during an active search.
 constexpr size_t CACHE_CAPACITY = 512U;
 struct Frame {
@@ -61,6 +75,9 @@ struct ClassicState {
     std::array<Frame, MAX_PLY> frames{};
     internal::RepetitionPath<MAX_PLY> repetition;
     std::array<uint16_t, MAX_PLY> halfmoves{};
+    // A separate naturally aligned key array avoids padding each 6-byte payload
+    // up to the alignment of its full 64-bit identity.
+    std::array<uint64_t, CACHE_CAPACITY> cacheKeys{};
     std::array<CacheEntry, CACHE_CAPACITY> cache{};
     internal::QuiescenceCache quiescenceCache;
     internal::EvaluationState evaluation;
@@ -71,8 +88,8 @@ struct ClassicState {
     // move-cache traffic and killer writes are disabled until it unwinds.
     uint8_t hypotheticalRoot = 0U;
 
-    CacheEntry& CacheAt(const uint64_t key) {
-        return cache[key & (CACHE_CAPACITY - 1U)];
+    static size_t CacheIndex(const uint64_t key) {
+        return key & (CACHE_CAPACITY - 1U);
     }
 
     bool StopRequested() {
@@ -224,18 +241,15 @@ struct ClassicState {
                const int alpha, const int beta, const uint8_t depth,
                const uint8_t ply, const bool independentHistory) {
         if (hypotheticalRoot != 0U || config.cacheMode == CacheMode::Disabled || frame.best.from == MCUMAX_SQUARE_INVALID) return;
-        auto& entry = CacheAt(key);
-        entry.key = key;
-        entry.move = frame.best;
-        entry.depth = depth;
-        entry.ply = ply;
-        entry.score = static_cast<int16_t>(score);
+        const auto slot = CacheIndex(key);
         // A previous reversible path can change a future repetition draw.
         // Cache bounds only after a pawn move/capture makes that path unreachable
         // and resets its clock to0. At root the copied clock is unchanged across
         // iterations; the entire cache is cleared for every Run request.
-        entry.bound = independentHistory ? (score <= alpha ? Bound::Upper :
+        const Bound bound = independentHistory ? (score <= alpha ? Bound::Upper :
             (score >= beta ? Bound::Lower : Bound::Exact)) : Bound::None;
+        cacheKeys[slot] = key;
+        cache[slot] = CacheEntry::Encode(frame.best, score, depth, ply, bound);
     }
 
     bool HasPruningMaterial() const {
@@ -293,21 +307,22 @@ struct ClassicState {
         }
         Frame& frame = frames[ply];
         const uint64_t key = hypotheticalRoot == 0U ? PositionKey(position) : 0U;
-        const CacheEntry entry = hypotheticalRoot == 0U ? CacheAt(key) : CacheEntry{};
-        const bool cached = hypotheticalRoot == 0U && config.cacheMode != CacheMode::Disabled && entry.key == key;
+        const auto slot = CacheIndex(key);
+        const CacheEntry& entry = cache[slot];
+        const bool cached = hypotheticalRoot == 0U && config.cacheMode != CacheMode::Disabled && cacheKeys[slot] == key;
         const auto preferred = ply == 0U && completed.completedDepth != 0U && !completed.preliminaryOnly ? completed.move :
-            (cached ? entry.move : (ply == 0U ? config.rootPreferred : INVALID));
+            (cached ? entry.Move() : (ply == 0U ? config.rootPreferred : INVALID));
         BeginMoves(frame, preferred);
         if (cached) ++completed.cacheOrderHits;
         if (config.cacheMode == CacheMode::Bounds && cached && !independentHistory &&
-            entry.depth == depth && entry.ply == ply && entry.bound != Bound::None) {
+            entry.Matches(depth, ply) && entry.GetBound() != Bound::None) {
             ++completed.reversibleBoundRefusals;
         }
         if (config.cacheMode == CacheMode::Bounds && independentHistory && cached &&
-            entry.depth == depth && entry.ply == ply &&
-            (entry.bound == Bound::Exact || (entry.bound == Bound::Lower && entry.score >= beta) ||
-             (entry.bound == Bound::Upper && entry.score <= alpha))) {
-            frame.best = entry.move;
+            entry.Matches(depth, ply) &&
+            (entry.GetBound() == Bound::Exact || (entry.GetBound() == Bound::Lower && entry.score >= beta) ||
+             (entry.GetBound() == Bound::Upper && entry.score <= alpha))) {
+            frame.best = entry.Move();
             ++completed.cacheCutoffs;
             return entry.score;
         }
