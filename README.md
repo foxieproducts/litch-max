@@ -4,6 +4,12 @@ Litch-Max is the portable C and C++ chess engine used in the Foxie Litch electro
 
 See the illuminated board and companion app on the Foxie Products site. [Meet Litch](https://foxieproducts.com/#litch) · [Board and assembly photos](https://foxieproducts.com/#build) · [Play and Game Review screenshots](https://foxieproducts.com/#features) · [Litchcraft gallery](https://foxieproducts.com/#litchcraft-screenshots) · [Buy a Litch board](https://foxieproducts.com/#buy)
 
+## Engine credits
+
+Jan Blaha and the ESP32 Rust Chess project made this port possible by releasing the trained h128-v4-i8 network, its inference code, the search and the ESP32-S3 vector implementation. The project trained the network separately and licensed the published weights under MIT. Its search and evaluation draw on Timmy6942025’s tinychess and Folkert van Heusden’s Dog. Gissio’s mcu-max, based on H.G. Muller’s micro-Max, supplies the Classic position representation and move generator used here. [ESP32 Rust Chess and network credits](https://github.com/j3corre/esp32-rust-chess/blob/86d351b5ce89d990fbda38f4ac86dda63473ddb5/THIRD_PARTY.md) · [tinychess](https://github.com/Timmy6942025/tinychess/tree/dfa7fc7f45f4741827cb5be51342f4140669ce63) · [Dog](https://github.com/folkertvanheusden/Dog/tree/55aefddecea89cb9ec0d2aef582892848868e1ba) · [mcu-max and micro-Max](docs/mcu_max_provenance.md)
+
+Foxie’s contribution is the C++ port, its fixed-memory integration with Classic and Duck chess, and a validation system that connects individual arithmetic results to games played under measured board limits. The tests check the upstream scores exactly, reproduce captures from the physical board and exercise rules and search independently. A tactical audit caught a missed quiet mate defense, and paired matches measure what the changes buy in games. [Network provenance and original licenses](vendor/esp32-rust-chess/README.md) · [Reference and mate verification](tools/nnue_reference/README.md) · [Physical measurements](docs/hardware_and_search.md)
+
 ## Build
 
 Use CMake 3.20 or newer, a C11 compiler and a C++17 compiler.
@@ -55,6 +61,12 @@ Use the Classic example to [compare 128 and 4,096 nodes after e2e4](docs/e2e4.md
 For a microcontroller build, see the [hardware and search tuning guide](docs/hardware_and_search.md). It gives RAM requirements on the ESP32-S3-MINI-1-N8, measured board timings and practical limits for each variant.
 
 ## Classic playing strength
+
+On the 240 MHz Litch development S3, Litch-Max 1.1.0 completed a median of 9.5 plies at a 30-second move limit and 11 plies at a 60-second limit across the same six positions. Litch-Max 1.0.0 completed 6. Median move times were 29.750, 47.420 and 60.017 seconds respectively. The 1.1.0 firmware’s first ten CPU levels returned their moves in 9–48 ms at the median for each level. Its separate novice calibration against Lucas Chess opponents ranged from 342 at Level 1 to 1,311 at Level 10. [Board measurements and memory guide](docs/hardware_and_search.md)
+
+With each opponent limited to the work its own firmware completed on the board at a 60-second setting, 1.1.0 scored 51 wins, 21 draws and no losses against 1.0.0. The relative gain was +307 Elo (95% paired-opening bootstrap interval +247 to +387). At equal work of 131,072 nodes per move, it scored 54 wins, 17 draws and one loss, or +327 Elo (+255 to +417). Across another 72 games, the new 60-second profile beat the 30-second profile by 19 wins, 46 draws and seven losses, +59 Elo (+15 to +104). Each opening was played twice with colors reversed. These matches used the full product CPU policy on a native executable with measured board limits. The firmware repository contains the per-opening outcomes and reproduction commands under `tools/elo`. [Litch firmware and measurement tools](https://github.com/foxieproducts/litch)
+
+### Shipped 1.0.0 calibration
 
 The following calibration describes the original handcrafted engine in Litch 1.0. Its desktop runner played 650 games against Stockfish 17.1 with work budgets measured on the ESP32-S3 board. Wins, draws and losses are from Litch-Max’s perspective. The table rounds Elo estimates and intervals to the nearest ten.
 

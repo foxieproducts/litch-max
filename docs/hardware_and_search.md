@@ -39,6 +39,24 @@ The board uses Arduino-ESP32 2.0.17 and ESP-IDF 4.4.7 with FreeRTOS. Its linked 
 
 The opt-in kernel object uses 16 bytes of writable state. Xtensa GCC 8.4.0 reports a 320-byte arithmetic self-test frame and a 32-byte frame per kernel at `-Os`. A complete board search includes other stack frames. Read its high-water mark with Bluetooth and normal board services active. Private firmware built with `LITCH_S3_PIE_STRESS=1` adds a `game bench pie` diagnostic after an NNUE worker search. A higher-priority task takes CP3 between the test task's register loads and stores on core 0. A successful `game bench status` reports `pie_stress=passed checked_rounds=64`. A register mismatch disables acceleration for that core. Take available-heap measurements after the two diagnostic tasks finish.
 
+### Measured on the production S3 board
+
+An ESP32-S3-MINI-1-N8 at 240 MHz ran the complete firmware from `32f353b` with Litch-Max `25c87bb`. At Level 11, each backend searched the same three firmware benchmarks to 65,536 nodes with seed 5 and the opening book disabled. Each timing is one worker run. Scalar and PIE returned the same move, signed root score, completed depth and count of stack-limited leaves in all three positions.
+
+| Firmware case | Move | Score, cp | Depth, plies | Stack-limited leaves | Scalar, ms | PIE, ms |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | `f1c1` | -257 | 7 | 1 | 13,424 | 11,069 |
+| 3 | `f2f3` | -294 | 8 | 359 | 12,263 | 9,981 |
+| 6 | `d8h4` | -39 | 6 | 486 | 13,624 | 11,401 |
+
+PIE raised node rate by 19.5% to 22.9% across these positions, with a median gain of 21.3%. The pinned worker on core 0 passed its boundary self-test. All 64 preemptions preserved q0–q7 and both ACCX halves. Core 1 used the scalar path. After authenticated Bluetooth activity, the worker reported 2,268 bytes of its 8,192-byte stack still free.
+
+The integrated 60-second Classic CPU profile completed a median of 11 plies at 7,037 nodes/s across the six firmware benchmark positions. Search time ranged from 0.173 to 59.752 seconds, with a median of 47.420 seconds. At a 30-second limit the same engine finished at a median of 9.5 plies and 6,845 nodes/s. On the first six-position recapture the shipped 1.0.0 engine completed a median of 6 plies and 5,689 nodes/s. The two new profiles chose the same move on all six positions. Full games at their separate board budgets gave the one-minute profile a 19–46–7 record against the half-minute profile, +59 Elo with a 95% paired-opening interval of +15 to +104. [Strength comparisons and calibration protocol](../README.md#classic-playing-strength)
+
+The firmware’s background Hint has its own publication policy. On one saved 32-ply board position it chose `d2c4` at depth 8 after five seconds and at depth 12 when it finished. Across six cold five-second Hint positions the completed depths were 7, 5, 7, 4, 9 and 5. The ordinary nine-second CPU policy searched at least 51,639 nodes across four nontrivial positions and matched the shipped one-minute move on five of the six positions. A shared move proves agreement on that position. Overall playing strength requires paired games. The companion firmware includes the physical replay and match tools under `tools/elo`. [Litch firmware](https://github.com/foxieproducts/litch)
+
+A same-boot compiler check used identical scalar row-replacement and clipped squared-dot loops, 32 real network rows and the same aligned inputs. After one warm-up pair, 17 timed pairs alternated compiler order. A batch of 96 replacements and 96 reductions took a median 407,573 cycles at `-Os` and 366,409 at `-O3`. All 18 paired checksums matched. Compiling the full scalar evaluation unit at `-O3` added 498 bytes of target code. The firmware comparison above uses `-Os` for the scalar fallback. [Scalar evaluator](../src/classic_chess_nnue.cpp)
+
 ### Accumulator depth experiment
 
 A host trial compared bounded lazy stacks against one in-place accumulator at engine `706660e`, before cache compaction. Twelve interleaved Release runs per configuration used the six board benchmark positions, a limit of 65,536 nodes per position, a preliminary root and maximum depth 24. Every run produced the same six moves, scores, completed depths and 327,843 total nodes. A lazy level recorded the piece changes and materialized them on first evaluation. Above its limit, the trial updated and reversed the deepest slot in place.
