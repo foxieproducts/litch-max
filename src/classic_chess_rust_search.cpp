@@ -455,7 +455,12 @@ int Search::AlphaBeta(int depth, int alpha, int beta, uint8_t ply, uint8_t nullD
         if (played == 0 || !config.principalVariationSearch) {
             score = -AlphaBeta(fullDepth, -beta, -alpha, ply + 1U, nullDepth, move, capture, childHint, childStack);
         } else {
-            const bool reduce = config.lateQuietReduction && !mateThreat && !checked && depth >= 2 && played >= 4 && quiet;
+            bool reduce = config.lateQuietReduction && !mateThreat && !checked && depth >= 2 && played >= 4 && quiet;
+            // A late quiet move can itself create a mate-in-one threat. Its
+            // reduced scout could reach quiescence before the defender's
+            // threat extension runs. Search such a move at its normal depth.
+            if (reduce && config.mateThreatExtension && ply < 2U && !nullRoot &&
+                !mcumax_position_is_check(&position, position.side) && OpponentHasMateInOne()) reduce = false;
             int nextDepth = fullDepth;
             if (reduce) {
                 nextDepth = pv ? (played >= 6 ? childDepth * 2 / 3 : childDepth - 1)

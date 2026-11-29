@@ -343,12 +343,15 @@ void CheckMateThreatPolicy(SearchWorkspace& work) {
         {"1rb1k2r/pppp1pQp/8/2qNpN2/1nBbP3/8/PPP2PPP/R1B2RK1 b k - 0 12", "c5f8", "b4d5"},
     };
     for (const auto& test : cases) {
-        for (const uint32_t cap : {225000U, 300000U}) {
-            config.maxNodes = cap;
-            const auto result = Run(work, Position(test.fen), config);
-            Check(result.available && result.nodes == cap && !result.preliminaryOnly &&
-                  (Same(result.move, Uci(test.defense)) || Same(result.move, Uci(test.alternative))),
-                  "a completed root avoids the proven mate on either side within each work ceiling");
+        for (const uint16_t clock : {uint16_t{0}, uint16_t{UINT16_MAX}}) {
+            config.reversibleHalfmoves = clock;
+            for (const uint32_t cap : {225000U, 300000U}) {
+                config.maxNodes = cap;
+                const auto result = Run(work, Position(test.fen), config);
+                Check(result.available && result.nodes == cap && !result.preliminaryOnly &&
+                      (Same(result.move, Uci(test.defense)) || Same(result.move, Uci(test.alternative))),
+                      "both sides avoid the proven mate on a known or imported clock at either budget");
+            }
         }
     }
     // On an unrelated bare back-rank position, a hypothetical ...Ra1#
