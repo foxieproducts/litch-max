@@ -429,9 +429,19 @@ int EvaluatePosition(const mcumax_position& position, const internal::Evaluation
 
 int Evaluate(const mcumax_position& position)
 {
-    internal::EvaluationState evaluation;
-    evaluation.Reset(position);
-    return evaluation.Evaluate(position);
+    internal::EvaluationTerms terms;
+    internal::RefreshTerms(position, terms);
+    return EvaluatePosition(position, terms);
+}
+
+int Evaluate(const mcumax_position& position, const EvaluationBackend backend)
+{
+    if (backend == EvaluationBackend::Nnue) {
+        internal::NnueAccumulator accumulator;
+        accumulator.Reset(position);
+        return accumulator.Evaluate(position.side);
+    }
+    return Evaluate(position);
 }
 
 int internal::EvaluateIncremental(const mcumax_position& position, const EvaluationTerms& terms)

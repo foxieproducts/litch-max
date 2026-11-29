@@ -5,6 +5,7 @@
 
 #include <mcu-max-position.h>
 
+#include "litch_max/classic_chess_evaluation.hpp"
 #include "litch_max/types.hpp"
 
 namespace litch_max {
@@ -24,6 +25,7 @@ bool TryPositionKey(const char* fen, uint64_t& outKey);
 
 // Heap-free legal seed ranking; does not claim a completed searched root.
 bool FindImmediateCandidate(mcumax_position position, ThinkCandidate& out);
+bool FindImmediateCandidate(mcumax_position position, ThinkCandidate& out, EvaluationBackend backend);
 
 enum class CacheMode : uint8_t { Disabled, MoveOrder, Bounds };
 
@@ -60,6 +62,7 @@ struct SearchConfig {
     void* cooperateContext = nullptr;
     ThinkProgressObserver progressObserver{};
     ThinkCandidateObserver candidateObserver{};
+    EvaluationBackend evaluationBackend = EvaluationBackend::Handcrafted;
 };
 
 struct SearchResult {
@@ -95,6 +98,9 @@ public:
     SearchWorkspace(const SearchWorkspace&) = delete;
     SearchWorkspace& operator=(const SearchWorkspace&) = delete;
     SearchResult Run(const mcumax_position& position, const SearchConfig& config);
+    // Synchronous Seed ranking can reuse the idle reservation on small task stacks.
+    bool FindImmediateCandidate(const mcumax_position& position, ThinkCandidate& out,
+                                EvaluationBackend backend = EvaluationBackend::Handcrafted);
     // Only the current variant owns scratch. Duck depth counts complete
     // chess-move/duck-placement turns and uses its own production rules.
     bool RunDuck(const char* fen, uint8_t duck, const DuckChessSearchConfig& config,
@@ -110,7 +116,7 @@ public:
 private:
     // 64-bit hosts have wider callback pointers. Both layouts are checked
     // against the production state types in the implementation.
-    alignas(8) std::byte m_storage[sizeof(void*) == 4 ? 12112U : 12160U];
+    alignas(16) std::byte m_storage[sizeof(void*) == 4 ? 12624U : 12672U];
 };
 
 } // namespace litch_max::classic_chess

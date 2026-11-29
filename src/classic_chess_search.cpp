@@ -373,7 +373,7 @@ struct ClassicState {
     SearchResult Run(const mcumax_position& root, const SearchConfig& request) {
         position = root;
         config = request;
-        evaluation.Reset(position);
+        evaluation.Reset(position, config.evaluationBackend);
         completed = SearchResult{};
         frames.fill(Frame{});
         halfmoves.fill(KPK_HALFMOVE_UNKNOWN);

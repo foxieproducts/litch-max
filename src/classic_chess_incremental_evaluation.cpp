@@ -1,5 +1,7 @@
 #include "classic_chess_incremental_evaluation.hpp"
 
+#include <new>
+
 #include "litch_max/classic_chess_tables.hpp"
 
 namespace litch_max::classic_chess::internal {
@@ -40,22 +42,67 @@ void UpdateChangedSquares(EvaluationTerms& terms, const mcumax_position& child,
 
 } // namespace
 
-void EvaluationState::Reset(const mcumax_position& position) {
-    m_terms = EvaluationTerms{};
+void RefreshTerms(const mcumax_position& position, EvaluationTerms& terms) {
+    terms = EvaluationTerms{};
     for (int square = 0; square < 128; square = (square + 9) & ~8)
-        UpdatePiece(m_terms, position.board[square], square, 1);
+        UpdatePiece(terms, position.board[square], square, 1);
+}
+
+void UpdateNnue(NnueAccumulator& accumulator, const mcumax_position& child,
+                const mcumax_position_undo& undo, const MoveDirection direction) {
+    struct Occupant { uint8_t piece, square; };
+    // A legal move displaces at most two pieces (capture or castling).
+    Occupant removed[2], added[2];
+    unsigned removes = 0U, adds = 0U;
+    for (uint8_t i = 0; i < undo.count; ++i) {
+        const uint8_t square = undo.square[i];
+        const uint8_t before = undo.piece[i] & 31U;
+        const uint8_t after = child.board[square] & 31U;
+        if (before == after) continue;
+        const uint8_t oldPiece = direction == MoveDirection::Make ? before : after;
+        const uint8_t newPiece = direction == MoveDirection::Make ? after : before;
+        if (oldPiece != 0U) removed[removes++] = {oldPiece, square};
+        if (newPiece != 0U) added[adds++] = {newPiece, square};
+    }
+    while (removes != 0U && adds != 0U) {
+        const auto from = removed[--removes];
+        const auto to = added[--adds];
+        accumulator.Replace(from.piece, from.square, to.piece, to.square);
+    }
+    while (removes != 0U) {
+        const auto from = removed[--removes];
+        accumulator.Remove(from.piece, from.square);
+    }
+    while (adds != 0U) {
+        const auto to = added[--adds];
+        accumulator.Add(to.piece, to.square);
+    }
+}
+
+void EvaluationState::Reset(const mcumax_position& position, const EvaluationBackend backend) {
+    m_backend = backend;
+    if (backend == EvaluationBackend::Nnue) {
+        ::new (&m_nnue) NnueAccumulator;
+        m_nnue.Reset(position);
+    } else {
+        ::new (&m_terms) EvaluationTerms;
+        RefreshTerms(position, m_terms);
+    }
 }
 
 void EvaluationState::MadeChild(const mcumax_position& child, const mcumax_position_undo& undo) {
-    UpdateChangedSquares(m_terms, child, undo, 1);
+    if (m_backend == EvaluationBackend::Nnue) UpdateNnue(m_nnue, child, undo, MoveDirection::Make);
+    else UpdateChangedSquares(m_terms, child, undo, 1);
 }
 
 void EvaluationState::UnmakingChild(const mcumax_position& child, const mcumax_position_undo& undo) {
-    UpdateChangedSquares(m_terms, child, undo, -1);
+    if (m_backend == EvaluationBackend::Nnue) UpdateNnue(m_nnue, child, undo, MoveDirection::Unmake);
+    else UpdateChangedSquares(m_terms, child, undo, -1);
 }
 
 int EvaluationState::Evaluate(const mcumax_position& position) const {
-    return EvaluateIncremental(position, m_terms);
+    return m_backend == EvaluationBackend::Nnue
+        ? m_nnue.Evaluate(position.side) : EvaluateIncremental(position, m_terms);
 }
 
 } // namespace litch_max::classic_chess::internal

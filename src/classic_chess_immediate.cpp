@@ -1,6 +1,8 @@
 #include "litch_max/classic_chess_search.hpp"
-#include "litch_max/classic_chess_evaluation.hpp"
+#include "classic_chess_incremental_evaluation.hpp"
 #include <limits>
+#include <new>
+#include <type_traits>
 
 namespace litch_max::classic_chess {
 namespace {
@@ -14,10 +16,10 @@ char PromotionChar(const uint8_t piece) {
     }
 }
 
-} // namespace
-
-bool FindImmediateCandidate(mcumax_position root, ThinkCandidate& out) {
+bool RankImmediate(mcumax_position& root, ThinkCandidate& out,
+                   const EvaluationBackend backend, internal::EvaluationState& evaluation) {
     out = ThinkCandidate{};
+    evaluation.Reset(root, backend);
     mcumax_position_iterator iterator{};
     mcumax_position_iterator_init(&iterator);
     mcumax_position_move move{};
@@ -25,7 +27,9 @@ bool FindImmediateCandidate(mcumax_position root, ThinkCandidate& out) {
     while (mcumax_position_iterator_next(&root, &iterator, &move)) {
         mcumax_position_undo undo{};
         if (!mcumax_position_make_generated(&root, move, &undo)) continue;
-        const int score = -classic_chess::Evaluate(root);
+        evaluation.MadeChild(root, undo);
+        const int score = -evaluation.Evaluate(root);
+        evaluation.UnmakingChild(root, undo);
         mcumax_position_unmake(&root, &undo);
         if (out.IsAvailable() && score <= bestScore) continue;
         bestScore = score;
@@ -40,6 +44,28 @@ bool FindImmediateCandidate(mcumax_position root, ThinkCandidate& out) {
         out.scorePerspective = root.side == MCUMAX_BOARD_WHITE ? SideToMove::White : SideToMove::Black;
     }
     return out.IsAvailable();
+}
+
+} // namespace
+
+bool FindImmediateCandidate(mcumax_position root, ThinkCandidate& out) {
+    internal::EvaluationState evaluation;
+    return RankImmediate(root, out, EvaluationBackend::Handcrafted, evaluation);
+}
+
+bool FindImmediateCandidate(mcumax_position root, ThinkCandidate& out, const EvaluationBackend backend) {
+    internal::EvaluationState evaluation;
+    return RankImmediate(root, out, backend, evaluation);
+}
+
+bool SearchWorkspace::FindImmediateCandidate(const mcumax_position& position, ThinkCandidate& out,
+                                             const EvaluationBackend backend) {
+    static_assert(sizeof(internal::EvaluationState) <= sizeof(m_storage));
+    static_assert(alignof(internal::EvaluationState) <= alignof(SearchWorkspace));
+    static_assert(std::is_trivially_destructible_v<internal::EvaluationState>);
+    auto* evaluation = ::new (m_storage) internal::EvaluationState;
+    auto root = position;
+    return RankImmediate(root, out, backend, *evaluation);
 }
 
 } // namespace litch_max::classic_chess

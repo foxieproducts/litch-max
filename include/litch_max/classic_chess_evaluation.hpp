@@ -6,6 +6,8 @@ struct mcumax_position;
 
 namespace litch_max::classic_chess
 {
+enum class EvaluationBackend : uint8_t { Handcrafted, Nnue };
+
 /** \brief Returns material value in centipawns; kings have no exchange value.
  * Accepts either the low-three-bit piece type or a raw mcu-max piece byte.
  */
@@ -17,4 +19,5 @@ int PieceValue(uint8_t type);
  * Terminal results and repetition belong to the search, not this evaluator.
  */
 int Evaluate(const mcumax_position& position);
+int Evaluate(const mcumax_position& position, EvaluationBackend backend);
 }

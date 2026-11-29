@@ -43,6 +43,7 @@ if(BUILD_TESTING)
 
     foreach(suite IN ITEMS
             classic_kpk
+            classic_nnue_incremental
             classic_opening_book
             classic_repetition_key
             classic_search
@@ -53,6 +54,7 @@ if(BUILD_TESTING)
         target_link_libraries(test_${suite} PRIVATE litch_max::litch_max)
         add_test(NAME ${suite} COMMAND test_${suite})
     endforeach()
+    target_sources(test_classic_nnue_incremental PRIVATE test/support/allocation_probe.cpp)
     target_sources(test_classic_search PRIVATE test/support/allocation_probe.cpp)
 
     add_executable(test_classic_nnue_reference test/test_classic_nnue_reference/test_main.cpp)
