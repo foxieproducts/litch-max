@@ -40,7 +40,6 @@ constexpr unsigned QUIESCENCE_BYTES = 160U;
 constexpr unsigned NULL_HELPER_BYTES = 64U;
 // Include the depth-zero AlphaBeta and the first quiescence frame.
 static_assert(ALPHA_BETA_BYTES >= QUIESCENCE_BYTES && RECURSION_BYTES >= 2U * ALPHA_BETA_BYTES + QUIESCENCE_BYTES);
-constexpr unsigned MAX_FULL_DEPTH = (RECURSION_BYTES - QUIESCENCE_BYTES) / ALPHA_BETA_BYTES - 1U;
 constexpr unsigned MOVE_SLOTS = 384U;
 constexpr int MAX_NON_MATE = 29500;
 using Move = mcumax_position_move;
@@ -537,7 +536,13 @@ SearchResult Search::Iterate() {
     int widenLow = 75, widenHigh = 75;
     unsigned lowRetries = 0U, highRetries = 0U;
     uint16_t bestHint = Pack(config.rootPreferred);
-    const auto limit = std::min<unsigned>(std::min(PLY_LIMIT - 1U, MAX_FULL_DEPTH), config.maxDepth);
+#if defined(LITCH_MAX_MOBILE_RECURSION) && LITCH_MAX_MOBILE_RECURSION
+    const unsigned recursionBytes = config.extendedMobileRecursion ? 16U * 1024U : RECURSION_BYTES;
+#else
+    constexpr unsigned recursionBytes = RECURSION_BYTES;
+#endif
+    const unsigned maxFullDepth = (recursionBytes - QUIESCENCE_BYTES) / ALPHA_BETA_BYTES - 1U;
+    const auto limit = std::min<unsigned>(std::min(PLY_LIMIT - 1U, maxFullDepth), config.maxDepth);
     for (uint8_t depth = 1U; depth <= limit && !Stop();) {
         table.NewSearch();
         uint16_t best = bestHint;
@@ -550,7 +555,7 @@ SearchResult Search::Iterate() {
             result.score = static_cast<int16_t>(terminal);
             break;
         }
-        const int score = AlphaBeta(depth, alpha, beta, 0U, 0U, INVALID_MOVE, false, best, RECURSION_BYTES - ALPHA_BETA_BYTES);
+        const int score = AlphaBeta(depth, alpha, beta, 0U, 0U, INVALID_MOVE, false, best, recursionBytes - ALPHA_BETA_BYTES);
         if (stopped) break;
         if (best == 0U) {
             result.terminal = true;
