@@ -1,6 +1,7 @@
 // Adapted from Jan Blaha's ESP32 Rust Chess, chess-engine/src/search.rs (MIT).
 // The original notice and source revision are in vendor/esp32-rust-chess.
 #include "classic_chess_rust_search.hpp"
+#include "classic_chess_root_partition.hpp"
 
 #include <algorithm>
 #include <array>
@@ -84,8 +85,8 @@ struct Frame {
 
 class Search {
 public:
-    Search(const SearchConfig& request, const mcumax_position& root, const SearchResult& preliminary)
-        : position(root), config(request), result(preliminary), table(entries) {
+    Search(const SearchConfig& request, const mcumax_position& root, const SearchResult& preliminary, const detail::RootPartition* restriction)
+        : position(root), config(request), result(preliminary), table(entries), partition(restriction) {
         evaluation.Reset(position, config.evaluationBackend);
         repetition.Reset(position);
         clocks[0] = request.reversibleHalfmoves;
@@ -119,6 +120,9 @@ private:
     unsigned top = 0U;
     uint8_t nullRoot = 0U;
     bool stopped = false;
+    // Uses existing trailing alignment padding on the qualified 32/64-bit
+    // layouts: compact storage and default SearchConfig remain unchanged.
+    const detail::RootPartition* partition = nullptr;
 
     bool Stop() {
         if (!stopped && config.shouldStop != nullptr) stopped = config.shouldStop(config.stopContext);
@@ -374,7 +378,7 @@ int Search::AlphaBeta(int depth, int alpha, int beta, uint8_t ply, uint8_t nullD
     const bool root = ply == 0U;
     const bool pv = beta - alpha > 1;
     const int originalAlpha = alpha;
-    const auto key = Key(ply);
+    const auto key = Key(ply) ^ (root && partition ? partition->Salt() : 0ULL);
     TtHit hit{};
     const bool cached = Probe(key, hit);
     if (cached) {
@@ -445,6 +449,7 @@ int Search::AlphaBeta(int depth, int alpha, int beta, uint8_t ply, uint8_t nullD
     Move move;
     while (!stopped && Next(frame, move)) {
         const auto packed = Pack(move);
+        if (root && partition && !partition->Allows(packed)) continue;
         const bool capture = IsCapture(position, move);
         const bool quiet = !capture && move.promotion == 0U;
         if (futility && !pv && played > 0 && !single && quiet &&
@@ -581,11 +586,11 @@ SearchResult Search::Iterate() {
 } // namespace
 
 SearchResult Run(void* storage, const mcumax_position& root, const SearchConfig& config,
-                 const SearchResult& preliminary) {
+                 const SearchResult& preliminary, const detail::RootPartition* partition) {
     static_assert(sizeof(Search) <= sizeof(SearchWorkspace), "Rust search must fit the shared Classic/Duck reservation");
     static_assert(alignof(Search) <= alignof(SearchWorkspace));
     static_assert(std::is_trivially_destructible_v<Search>);
-    return (::new (storage) Search(config, root, preliminary))->Iterate();
+    return (::new (storage) Search(config, root, preliminary, partition))->Iterate();
 }
 
 std::size_t RequiredBytes() { return sizeof(Search); }

@@ -15,6 +15,8 @@ struct DuckChessSearchStats;
 }
 
 namespace litch_max::classic_chess {
+namespace detail { struct RootPartition; }
+class ParallelSearchWorkspace;
 
 // Stable public/book and ordinary-cache rules identity. Live search repetition
 // uses a private incremental fingerprint with the same canonical features.
@@ -128,6 +130,9 @@ public:
     static size_t DuckRequiredBytes();
 
 private:
+    friend class ParallelSearchWorkspace;
+    SearchResult RunPartitioned(const mcumax_position& position, const SearchConfig& config,
+                                const detail::RootPartition* partition);
     // 64-bit hosts have wider callback pointers. Both layouts are checked
     // against the production state types in the implementation.
     alignas(16) std::byte m_storage[sizeof(void*) == 4 ? 11600U : 11648U];

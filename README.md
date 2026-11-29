@@ -48,6 +48,8 @@ Set `SearchConfig::evaluationBackend` to `EvaluationBackend::Nnue` for the embed
 
 The library embeds all weights at build time. The normal CMake tests replay 6,074 scored positions from the production network and check make/unmake against a full refresh. The optional Rust tool regenerates the reference data with the pinned upstream engine. [Network identity and licenses](vendor/esp32-rust-chess/README.md) · [Reproducing the reference](tools/nnue_reference/README.md)
 
+For a caller that owns two execution lanes, [opt-in parallel Classic search](docs/parallel_classic_search.md) uses a compact second buffer and a synchronous caller-provided executor. Ordinary single-workspace callers retain their existing storage and API.
+
 ## Run the examples
 
 The [Classic example](examples/classic.cpp) plays `e2e4`, takes a position snapshot, searches for Black's reply and applies it to the game. The [Duck example](examples/duck.cpp) starts with the Duck on d4, plays a complete turn, then demonstrates a position where capturing the king ends the game immediately.

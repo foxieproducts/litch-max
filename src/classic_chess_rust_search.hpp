@@ -13,7 +13,7 @@ inline constexpr uint64_t MateThreatKey(uint64_t positionKey, uint8_t ply, bool 
 }
 
 SearchResult Run(void* storage, const mcumax_position& root, const SearchConfig& config,
-                 const SearchResult& preliminary);
+                 const SearchResult& preliminary, const detail::RootPartition* partition = nullptr);
 std::size_t RequiredBytes();
 
 } // namespace litch_max::classic_chess::rust_port
