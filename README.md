@@ -4,6 +4,11 @@ Litch-Max is the portable C and C++ chess engine used in the Foxie Litch electro
 
 See the illuminated board and companion app on the Foxie Products site. [Meet Litch](https://foxieproducts.com/#litch) · [Board and assembly photos](https://foxieproducts.com/#build) · [Play and Game Review screenshots](https://foxieproducts.com/#features) · [Litchcraft gallery](https://foxieproducts.com/#litchcraft-screenshots) · [Buy a Litch board](https://foxieproducts.com/#buy)
 
+## Litch-Max 1.1.0 release notes
+
+- Surprise, motherducker. Your skeletons went to chess school.
+- Classic uses the ESP32 Rust Chess trained evaluator and search on the S3. The portable library also supports the original handcrafted engine. [Playing strength and board timings](#classic-playing-strength)
+
 ## Engine credits
 
 Jan Blaha and the ESP32 Rust Chess project made this port possible by releasing the trained h128-v4-i8 network, its inference code, the search and the ESP32-S3 vector implementation. The project trained the network separately and licensed the published weights under MIT. Its search and evaluation draw on Timmy6942025’s tinychess and Folkert van Heusden’s Dog. Gissio’s mcu-max, based on H.G. Muller’s micro-Max, supplies the Classic position representation and move generator used here. [ESP32 Rust Chess and network credits](https://github.com/j3corre/esp32-rust-chess/blob/86d351b5ce89d990fbda38f4ac86dda63473ddb5/THIRD_PARTY.md) · [tinychess](https://github.com/Timmy6942025/tinychess/tree/dfa7fc7f45f4741827cb5be51342f4140669ce63) · [Dog](https://github.com/folkertvanheusden/Dog/tree/55aefddecea89cb9ec0d2aef582892848868e1ba) · [mcu-max and micro-Max](docs/mcu_max_provenance.md)
