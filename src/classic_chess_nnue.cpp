@@ -1,5 +1,6 @@
 // Scalar inference for the ESP32 Rust Chess network. See THIRD_PARTY_NOTICES.md.
 #include "classic_chess_nnue.hpp"
+#include "classic_chess_nnue_pie.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -71,11 +72,13 @@ void Update(int16_t* lanes, const int8_t* row) {
 }
 
 void ReplaceRow(int16_t* lanes, const int8_t* removed, const int8_t* added) {
+    if (nnue::pie::TryReplace(lanes, removed, added)) return;
     for (int i = 0; i < HIDDEN; ++i) lanes[i] += added[i] - removed[i];
 }
 
 int32_t Dot(const int16_t* lanes, const int8_t* weights) {
     int32_t sum = 0;
+    if (nnue::pie::TryDot(lanes, weights, sum)) return sum;
     for (int i = 0; i < HIDDEN; ++i) {
         const int32_t t = std::clamp<int>(lanes[i], 0, QA);
         sum += t * t * weights[i];
