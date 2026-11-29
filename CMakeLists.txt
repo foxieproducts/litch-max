@@ -48,6 +48,7 @@ if(BUILD_TESTING)
             classic_nnue_incremental
             classic_opening_book
             classic_repetition_key
+            classic_rust_endgame
             classic_rust_see
             classic_search
             classic_tables

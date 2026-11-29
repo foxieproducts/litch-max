@@ -60,6 +60,20 @@ Search scores are signed for the side to move. The SEE example scores +100.
 Omit the move to print SEE for all legal moves. The `eval` command prints
 the raw NNUE and the optional endgame score separately.
 
+For a corpus of legal positions with one FEN per line, compare the upstream
+lone-king evaluation against the C++ test executable. Each prints `none` on
+material delegated to NNUE, or signed centipawns for the static endgame value.
+
+```sh
+/tmp/rust-search endgames < positions.fen > /tmp/rust-endgames.txt
+build/test_classic_rust_endgame --score < positions.fen > /tmp/cpp-endgames.txt
+diff -u /tmp/rust-endgames.txt /tmp/cpp-endgames.txt
+```
+
+For a deterministic comparison over 24 material sets, both colors and both
+turns, install the host-only `python-chess==1.999` test dependency and run
+`python3 tools/nnue_reference/check_endgames.py /tmp/rust-search build/test_classic_rust_endgame`.
+
 `lmr` writes 4,096 raw bytes, one row per depth from 0 through 63, with
 columns indexed by move number from 0 through 63. Its SHA-256 is
 `1bc51698cb2a3c78ea67fb4aecaae2818ef1a2d7c5cc1789822b1a9f377b091a`.

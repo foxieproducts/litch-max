@@ -1,11 +1,11 @@
 //! Command-line access to the pinned upstream engine. UCI handling is upstream's own module.
 use chess_core::{Move, Position, legal_moves, parse_uci};
 use chess_engine::{Engine, IterationInfo, SearchHooks, SearchLimits, SearchTables, TtEntry};
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::mem::size_of;
 use std::time::Instant;
 
-const USAGE: &str = "usage: reference [uci | config | lmr | eval FEN | see FEN [MOVE] | search nodes|depth LIMIT TT_ENTRIES CHECK_INTERVAL FEN [MOVE ...]]";
+const USAGE: &str = "usage: reference [uci | config | lmr | eval FEN | endgames | see FEN [MOVE] | search nodes|depth LIMIT TT_ENTRIES CHECK_INTERVAL FEN [MOVE ...]]";
 
 fn position(fen: &str) -> Result<Position, String> {
     if fen == "startpos" {
@@ -95,6 +95,15 @@ fn dispatch(args: &[String]) -> Result<(), String> {
             let pos = position(&args[1])?;
             println!("nnue {} endgame {:?}", chess_engine::evaluate_position(&pos),
                      chess_engine::endgame::evaluate(&pos));
+        }
+        Some("endgames") if args.len() == 1 => {
+            for line in io::stdin().lock().lines() {
+                let pos = position(&line.map_err(|e| e.to_string())?)?;
+                match chess_engine::endgame::evaluate(&pos) {
+                    Some(score) => println!("{score}"),
+                    None => println!("none"),
+                }
+            }
         }
         Some("see") if args.len() == 2 || args.len() == 3 => {
             let pos = position(&args[1])?;
