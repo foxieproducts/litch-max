@@ -14,7 +14,7 @@ The [complete MIT notice](vendor/mcu-max/LICENSE) ships with the vendored librar
 
 ## ESP32 Rust Chess, tinychess and Dog
 
-Classic NNUE uses the trained h128-v4-i8 network from Jan Blaha's ESP32 Rust Chess and a C++ port of its inference. Its MIT grant expressly includes the network. The upstream search and evaluation began as a port of Timmy6942025's tinychess, derived from Folkert van Heusden's Dog. Retain both original MIT notices with redistributed software and weights. [Pinned sources, network hash and credits](vendor/esp32-rust-chess/README.md) · [Jan Blaha's MIT notice](vendor/esp32-rust-chess/LICENSE) · [Folkert van Heusden's MIT notice](vendor/esp32-rust-chess/LICENSE-tinychess)
+Litch-Max 1.1.0 uses the trained h128-v4-i8 network from Jan Blaha's ESP32 Rust Chess. It ports the NNUE inference and optional PIE arithmetic, iterative search, static exchange evaluation, move scoring and history, late-move reduction table, transposition table and lone-king endgame evaluation to C++. The upstream MIT grant expressly includes the network. The search and evaluation descend from Timmy6942025's tinychess and Folkert van Heusden's Dog. Retain both original MIT notices with redistributed source, binaries and weights. [Pinned sources and network identity](vendor/esp32-rust-chess/README.md) · [Jan Blaha’s original MIT notice](vendor/esp32-rust-chess/LICENSE) · [Folkert van Heusden’s original MIT notice](vendor/esp32-rust-chess/LICENSE-tinychess)
 
 ## Foxie embedded utilities
 

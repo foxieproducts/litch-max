@@ -6,14 +6,28 @@ The Foxie Litch board uses Espressif's ESP32-S3-MINI-1-N8 module. Its two 32-bit
 
 | ESP32-S3 memory, bytes | Shipped engine at `9594558` | Litch-Max 1.1 | Use |
 | --- | ---: | ---: | --- |
-| Shared workspace | 12,112 | 11,600 | Classic or Duck, including all 512 ordinary and 128 tactical cache entries in Classic |
+| Shared workspace | 12,112 | 11,600 | One active Classic or Duck search |
 | Duck search scratch | 5,568 | 5,568 | Part of the shared workspace during a full Duck turn |
 | Firmware search worker stack | 8,192 | 8,192 | Separate allocation shared by the two search modes |
 | NNUE weight tensors in mapped flash | 0 | 100,640 | Read-only typed weights and biases |
 
-The firmware engine reserves one workspace for its lifetime. Litch-Max 1.1 aligns it to 16 bytes and keeps one pair of 128-lane int16 accumulators inside it. Separating the full 64-bit cache keys from their six-byte payloads recovers 1,024 bytes. Classic and Duck use the same storage in turn and make no heap requests. Each simultaneous search needs a separate owner. Keep the workspace outside the board worker's stack. `sizeof(SearchWorkspace)` gives the reservation for your target. `RequiredBytes()` and `DuckRequiredBytes()` give the scratch used by each variant. [Workspace and result types](../include/litch_max/classic_chess_search.hpp)
+The firmware engine reserves one workspace for its lifetime. Litch-Max 1.1.0 aligns it to 16 bytes and keeps one pair of 128-lane int16 accumulators inside it. In the original search, separating the full 64-bit cache keys from their six-byte payloads recovers 1,024 bytes while keeping 512 ordinary and 128 tactical entries. The ported search uses its own table in the same reservation. Each simultaneous search needs a separate owner. Keep the workspace outside the worker’s stack. `sizeof(SearchWorkspace)` gives the reservation for your target. `RequiredBytes()`, `RustSearchRequiredBytes()` and `DuckRequiredBytes()` expose the target layouts. [Workspace and result types](../include/litch_max/classic_chess_search.hpp)
+
+### Adapting the Rust search to the shipped board
+
+Litch-Max keeps the Rust engine’s aspiration windows, move ranking, verified null move, extensions, reductions and quiescence within the shared search allocation. The C++ port uses Litch’s 0x88 position and incremental make/unmake. Its 320-entry unified transposition table stores full 64-bit keys, side-to-move scores and generation information in 5,120 bytes. The original Rust no-PSRAM configuration gives its table 16 KiB. Litch’s caller also owns Duck, Hint and the board services.
+
+The move list shares 384 slots across active plies. An unusually wide position streams any remaining pseudo-legal moves through the same legal-make check. Four small history tables occupy 512 bytes. Their signed updates match the original formula. Positions that map to the same entry share an ordering preference. The full-capacity comparison tables occupy 35,328 bytes. Original and C++ full-capacity move ranking agreed on all 8,838 scores in a 346-position host comparison. The packed late-move reduction table uses 2,048 bytes of flash for the original 4,096 values. [History and reductions](../src/classic_chess_rust_order.hpp) · [Reference probes](../tools/nnue_reference/README.md)
+
+The worker’s weighted recursion limit accounts for main search, quiescence and null verification at the same chess ply. The production limit is 4,096 bytes within the 8,192-byte worker. A constrained leaf still checks checkmate, stalemate and draws before static evaluation. Affected score bounds stay out of the transposition table. `SearchResult::stackLimitedNodes` counts constrained nonterminal leaves. The build tests exercise the real cap and a separate native build with 736 bytes that forces the boundary on a known first-ply position. [Search implementation](../src/classic_chess_rust_search.cpp) · [Stack and rule regressions](../test/test_classic_rust_search/test_main.cpp)
 
 Pass that workspace in `DuckChessSearchConfig::workspace` for a full Duck turn on a small task stack. The convenience call without an owner uses 5,568 bytes of automatic scratch on Xtensa, in addition to ordinary call frames. Duck placement requires no search workspace. [Duck search configuration](../include/litch_max/duck_chess_search.hpp)
+
+Check the production ELF after each compiler or search change. The verifier compares the actual Xtensa entry frames against the source charges and adds the fixed firmware call chain. The remaining stack must accommodate leaf evaluation, move legality, callbacks and FreeRTOS context. Record the minimum free worker stack with a real board search and active Bluetooth. The calibrated build caps nominal iterative depth at 12 plies.
+
+```sh
+python3 tools/check_s3_search_stack.py /path/to/firmware.elf --objdump /path/to/xtensa-esp32s3-elf-objdump
+```
 
 ### ESP32-S3 vector kernels
 
@@ -35,7 +49,7 @@ A host trial compared bounded lazy stacks against one in-place accumulator at en
 
 The 32-slot trial added 16,704 bytes to save 5.3 ms on this host panel. The 4-slot trial added 1,648 bytes and showed no host speedup. The tight internal-RAM budget favors the single in-place accumulator in the firmware candidate.
 
-## What the board measured
+## Shipped Litch-Max 1.0.0 board measurements
 
 The Litch 1.0 calibration used a USB-powered V3.3 running at 240 MHz with normal board services active. The board searched each of six fixed Classic positions once at each of the eleven levels, giving 66 measurements. The table summarizes each level’s six positions with medians and ranges. It rounds node and time medians to whole values. Worker time runs from search start to the final move. The measurement excludes input handling and delivery of the move to the player.
 

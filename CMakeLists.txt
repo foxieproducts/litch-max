@@ -39,6 +39,8 @@ if(BUILD_TESTING)
     if(Python3_Interpreter_FOUND)
         add_test(NAME nnue_network_embedding
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/nnue/embed_network.py" --check)
+        add_test(NAME s3_search_stack_verifier
+            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_s3_search_stack.py")
     endif()
 
     foreach(suite IN ITEMS

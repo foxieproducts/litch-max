@@ -22,6 +22,9 @@ int main() {
     }
 
     classic_chess::SearchConfig config;
+    config.algorithm = classic_chess::SearchAlgorithm::Esp32RustChess;
+    config.evaluationBackend = classic_chess::EvaluationBackend::Nnue;
+    config.majorPieceConversion = true;
     config.maxDepth = 3;  // One ply is one player's move.
     config.maxNodes = 4096;
     config.reversibleHalfmoves = 0;  // White just moved a pawn.

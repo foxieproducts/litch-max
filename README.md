@@ -16,7 +16,21 @@ ctest --test-dir build --output-on-failure
 
 In a CMake project, add this directory with `add_subdirectory` and link `litch_max::litch_max`. Set `BUILD_TESTING=OFF` when you only need the library. PlatformIO can use the included [library manifest](library.json).
 
-## Choosing the Classic evaluator in 1.1
+## Choosing the Classic engine
+
+Litch-Max 1.0.0 is the shipped handcrafted engine at `9594558`. Litch-Max 1.1.0 ports Jan Blaha’s ESP32 Rust Chess search and trained evaluator to C++17. It uses Litch’s existing legal move generator, board history, shared Classic/Duck workspace and candidate publication. The product firmware carries its own version. [Port and original sources](vendor/esp32-rust-chess/README.md) · [Memory and search guide](docs/hardware_and_search.md)
+
+```cpp
+using namespace litch_max::classic_chess;
+SearchConfig config;
+config.algorithm = SearchAlgorithm::Esp32RustChess;
+config.evaluationBackend = EvaluationBackend::Nnue;
+config.majorPieceConversion = true;
+config.maxDepth = 8;
+config.maxNodes = 65536;
+```
+
+Select `SearchAlgorithm::LitchMax` for the previous search. Pair it with `EvaluationBackend::Handcrafted` for the 1.0.0 strategy or with `EvaluationBackend::Nnue` for an evaluator-only comparison. The default-constructed configuration preserves the original API behavior.
 
 Set `SearchConfig::evaluationBackend` to `EvaluationBackend::Nnue` for the embedded h128-v4-i8 evaluator. Pass the same backend to `SearchWorkspace::FindImmediateCandidate` for an immediate legal move and to `Evaluate(position, backend)` for a static score. Positive scores favor the side to move and use Classic centipawns. Search applies draw and KPK rules separately. The original `EvaluationBackend::Handcrafted` remains the default and can be selected on the next search using the same workspace. Duck search uses its existing evaluator. [Classic search API](include/litch_max/classic_chess_search.hpp) · [Static evaluation](include/litch_max/classic_chess_evaluation.hpp)
 
