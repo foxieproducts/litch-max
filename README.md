@@ -26,6 +26,7 @@ SearchConfig config;
 config.algorithm = SearchAlgorithm::Esp32RustChess;
 config.evaluationBackend = EvaluationBackend::Nnue;
 config.majorPieceConversion = true;
+config.mateThreatExtension = true;
 config.maxDepth = 8;
 config.maxNodes = 65536;
 ```
