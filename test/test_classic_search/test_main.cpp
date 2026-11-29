@@ -852,6 +852,36 @@ void CheckCacheEquivalence(SearchWorkspace& workspace) {
     CheckPvsCancellation(workspace);
 }
 
+void CheckReverseFutility(SearchWorkspace& workspace) {
+    SearchConfig config;
+    config.evaluationBackend = litch_max::classic_chess::EvaluationBackend::Nnue;
+    config.maxDepth = 16;
+    config.maxNodes = 65536;
+    config.firstRootNodeReserve = 16384;
+    const auto tactic = Position("r1bk1b1r/ppN2ppp/2n5/4p1q1/2B5/8/PPPP1PPP/R1BQK2R w KQ - 1 9");
+    const auto control = workspace.Run(tactic, config);
+    config.reverseFutility = true;
+    const auto result = workspace.Run(tactic, config);
+    Check(result.nodes == config.maxNodes && result.available && !result.preliminaryOnly &&
+          result.completedDepth > control.completedDepth &&
+          result.move.from == 0x63U && result.move.to == 0x53U,
+          "shallow scout pruning reaches the full d2d3 defense at the same node limit");
+    config.maxDepth = 4;
+    for (const auto fen : {"7k/5Q2/6K1/8/8/8/8/8 b - - 0 1",
+                           "7k/6Q1/6K1/8/8/8/8/8 b - - 0 1",
+                           "8/k1P5/2K5/8/8/8/8/8 w - - 0 1",
+                           "8/8/8/4k3/8/8/8/R3K3 w - - 0 1"}) {
+        const auto position = Position(fen);
+        config.reverseFutility = false;
+        const auto full = workspace.Run(position, config);
+        config.reverseFutility = true;
+        const auto guarded = workspace.Run(position, config);
+        Check(guarded.nodes == full.nodes && guarded.score == full.score &&
+              SameMove(guarded.move, full.move) && guarded.terminal == full.terminal,
+              "mate, stalemate and sparse endings remain outside the pruning gate");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -870,6 +900,7 @@ int main() {
     CheckVariantWorkspaceReuse(workspace);
     CheckFixedWorkspaceSearches();
     CheckCacheEquivalence(workspace);
+    CheckReverseFutility(workspace);
     std::printf("[CLASSIC_SEARCH] failures=%d\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

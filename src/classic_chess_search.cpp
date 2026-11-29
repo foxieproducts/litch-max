@@ -238,7 +238,7 @@ struct ClassicState {
             (score >= beta ? Bound::Lower : Bound::Exact)) : Bound::None;
     }
 
-    bool NullMaterialEligible() const {
+    bool HasPruningMaterial() const {
         uint8_t nonPawnPieces = 0U;
         bool pawn = false;
         for (uint8_t square = 0U; square < 128U; ++square) {
@@ -256,7 +256,7 @@ struct ClassicState {
                        const uint8_t ply, const bool checked) {
         if (!config.nullMovePruning || hypotheticalRoot != 0U || ply == 0U ||
             beta != alpha + 1 || depth < 3U || checked ||
-            std::abs(beta) >= MATE - MAX_PLY || !NullMaterialEligible() ||
+            std::abs(beta) >= MATE - MAX_PLY || !HasPruningMaterial() ||
             evaluation.Evaluate(position) < beta || !mcumax_position_any_legal(&position)) return false;
 
         const uint8_t oldSide = position.side;
@@ -311,6 +311,13 @@ struct ClassicState {
             ++completed.cacheCutoffs;
             return entry.score;
         }
+        // At a shallow scout a large static surplus can stand in for a finite
+        // fail-high bound. Preserve legal/draw adjudication and scarce-material endings.
+        if (config.reverseFutility && ply != 0U && hypotheticalRoot == 0U &&
+            depth <= 2U && beta == alpha + 1 && !checked && std::abs(beta) < MATE - MAX_PLY &&
+            (halfmoves[ply] == KPK_HALFMOVE_UNKNOWN || halfmoves[ply] + depth < 100U) &&
+            evaluation.Evaluate(position) >= beta + 150 * depth && HasPruningMaterial() &&
+            mcumax_position_any_legal(&position)) return beta;
         if (TryNullCutoff(alpha, beta, depth, ply, checked)) return beta;
         if (stopped) return 0;
         const int originalAlpha = alpha;

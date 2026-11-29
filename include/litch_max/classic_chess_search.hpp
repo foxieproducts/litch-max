@@ -65,6 +65,8 @@ struct SearchConfig {
     EvaluationBackend evaluationBackend = EvaluationBackend::Handcrafted;
     // Guide NNUE leaves in KQK and KRK toward mate using king geometry.
     bool majorPieceConversion = false;
+    // Experimental shallow scout pruning. Check evasions and sparse endings keep full width.
+    bool reverseFutility = false;
 };
 
 struct SearchResult {
