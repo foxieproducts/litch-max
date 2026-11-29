@@ -1,4 +1,5 @@
 #include "../../src/classic_chess_tt.hpp"
+#include "../../src/classic_chess_rust_search.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -80,6 +81,27 @@ void CheckFillAndSample() {
           hit.staticEval == 29500 && hit.move == 1, "refreshes only the visited generation");
 }
 
+void CheckMateThreatDomains() {
+    // Force every domain into the very same physical slot. Its best move and
+    // bounds apply only when the remaining threat horizon also matches.
+    constexpr uint64_t position = UINT64_C(0x456789abcdef0123);
+    TtEntry memory[1];
+    TranspositionTable tt(memory);
+    TtHit hit{};
+    for (uint8_t stored = 0; stored <= 3; ++stored) {
+        const auto key = MateThreatKey(position, stored, true);
+        tt.Store(key, Bound::Exact, 4, 27, 0x1234);
+        for (uint8_t probe = 0; probe <= 6; ++probe) {
+            const bool compatible = stored == probe || (stored == 3 && probe >= 3);
+            Check(tt.Probe(MateThreatKey(position, probe, true), hit) == compatible,
+                  "bounds never cross differing near-root extension horizons");
+            if (compatible) Check(hit.move == 0x1234 && hit.score == 27, "same horizon retains move and score");
+            Check(MateThreatKey(position, probe, false) == position, "the original policy keeps its TT key");
+        }
+        tt.Clear();
+    }
+}
+
 void CheckScoresAndBounds() {
     for (const int score : {-30000, -29995, -29501, -29500, -1, 0, 1, 29500, 29501, 29995, 30000}) {
         for (int ply = 0; ply <= 63; ++ply) {
@@ -106,5 +128,6 @@ int main() {
     CheckFillAndSample<512>();
     CheckFillAndSample<1001>();
     CheckScoresAndBounds();
+    CheckMateThreatDomains();
     std::puts("Rust TT tests passed");
 }

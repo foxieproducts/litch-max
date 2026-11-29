@@ -72,6 +72,8 @@ struct Observation {
     unsigned minimumDepth = 0;
     uint8_t previousDepth = 0;
     bool cancelAfterFirstFull = false;
+    bool cancelDuringQuietScan = false;
+    unsigned firstNodePolls = 0;
     ThinkCandidate latest{};
 
     static void Cooperate(void* data, uint32_t node) {
@@ -84,7 +86,8 @@ struct Observation {
         s.progress = node;
     }
     static bool Stop(void* data) {
-        const auto& s = *static_cast<Observation*>(data);
+        auto& s = *static_cast<Observation*>(data);
+        if (s.cancelDuringQuietScan && s.nodes == 1 && ++s.firstNodePolls >= 2) return true;
         return s.nodes >= s.stopAt;
     }
     static void Root(void* data, const ThinkCandidate& candidate) {
@@ -326,6 +329,61 @@ void CheckBudgets(SearchWorkspace& work) {
           reused.completedDepth == fresh.completedDepth, "cancellation and previous tables cannot contaminate a new request");
 }
 
+void CheckMateThreatPolicy(SearchWorkspace& work) {
+    auto config = Config(16);
+    config.mateThreatExtension = true;
+    config.preliminaryRoot = true;
+    config.firstRootNodeReserve = 4096;
+    // A quiet rook move permits a forced mate in four after the enemy
+    // queen's nonchecking threat. Both defenses avoid mate in four under
+    // exhaustive legal replies. Also test the color-reversed board.
+    struct Case { const char* fen; const char* defense; const char* alternative; };
+    const Case cases[] = {
+        {"r1b2rk1/ppp2ppp/8/1NbBp3/2QnPn2/8/PPPP1PqP/1RB1K2R w K - 0 12", "c4f1", "b5d4"},
+        {"1rb1k2r/pppp1pQp/8/2qNpN2/1nBbP3/8/PPP2PPP/R1B2RK1 b k - 0 12", "c5f8", "b4d5"},
+    };
+    for (const auto& test : cases) {
+        for (const uint32_t cap : {225000U, 300000U}) {
+            config.maxNodes = cap;
+            const auto result = Run(work, Position(test.fen), config);
+            Check(result.available && result.nodes == cap && !result.preliminaryOnly &&
+                  (Same(result.move, Uci(test.defense)) || Same(result.move, Uci(test.alternative))),
+                  "a completed root avoids the proven mate on either side within each work ceiling");
+        }
+    }
+    // On an unrelated bare back-rank position, a hypothetical ...Ra1#
+    // really is mate. A legal defense must leave the opponent no mate in one.
+    auto board = Position("r5k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1");
+    auto passed = board;
+    passed.side = MCUMAX_BOARD_BLACK;
+    mcumax_position_undo undo{};
+    Check(mcumax_position_make(&passed, Uci("a8a1"), &undo) &&
+          mcumax_position_is_check(&passed, passed.side) && !mcumax_position_any_legal(&passed),
+          "the separate rook fixture has an actual back-rank threat");
+    config.maxNodes = 8192;
+    const auto defense = Run(work, board, config);
+    Check(defense.available && mcumax_position_make(&board, defense.move, &undo),
+          "the rook defense is legal");
+    mcumax_position_iterator iterator;
+    mcumax_position_iterator_init(&iterator);
+    Move reply{};
+    while (mcumax_position_iterator_next(&board, &iterator, &reply)) {
+        if (!mcumax_position_make_generated(&board, reply, &undo)) continue;
+        Check(!mcumax_position_is_check(&board, board.side) || mcumax_position_any_legal(&board),
+              "the back rank remains defensible against every legal reply");
+        mcumax_position_unmake(&board, &undo);
+    }
+    // The opening position has 20 enemy pseudo moves and no checking move.
+    // Cancellation must be observed during that scan, before any child work.
+    config.preliminaryRoot = false;
+    config.firstRootNodeReserve = 0;
+    Observation canceled;
+    canceled.cancelDuringQuietScan = true;
+    const auto stopped = Run(work, Position(INITIAL_FEN), config, canceled);
+    Check(stopped.interrupted && stopped.nodes == 1 && !stopped.available && !canceled.roots &&
+          canceled.firstNodePolls == 2, "quiet mate-threat scans cannot wait for the 64-node stop poll");
+}
+
 void CheckProductionStackGuard(SearchWorkspace& work) {
     // Kiwipete has real check and recapture continuations long enough to
     // exercise the production stack allowance at ordinary fixed node caps.
@@ -427,6 +485,7 @@ int main() {
         CheckUpstreamTactics(workspace);
         CheckRulesAndPriority(workspace);
         CheckHistory(workspace);
+        CheckMateThreatPolicy(workspace);
         CheckBudgets(workspace);
         CheckProductionStackGuard(workspace);
     }

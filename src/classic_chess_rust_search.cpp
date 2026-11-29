@@ -149,7 +149,9 @@ private:
         mcumax_position_iterator_init(&iterator);
         Move move;
         bool mate = false;
+        unsigned examined = 0U;
         while (!mate && !stopped && mcumax_position_iterator_next(&position, &iterator, &move)) {
+            if ((++examined & 7U) == 0U && Stop()) break;
             mcumax_position_undo undo;
             if (!mcumax_position_make_generated(&position, move, &undo)) continue;
             if (mcumax_position_is_check(&position, side) && Visit()) {
@@ -185,7 +187,8 @@ private:
     }
     uint64_t Key(uint8_t ply) const {
         // The KPK probe and draw adjudication depend on the reversible clock.
-        return repetition.Key(ply) ^ (uint64_t(clocks[ply]) * UINT64_C(0x9e3779b97f4a7c15));
+        const auto clockKey = uint64_t(clocks[ply]) * UINT64_C(0x9e3779b97f4a7c15);
+        return MateThreatKey(repetition.Key(ply) ^ clockKey, ply, config.mateThreatExtension);
     }
     bool Probe(uint64_t key, TtHit& hit) {
         return !nullRoot && config.cacheMode != CacheMode::Disabled && table.Probe(key, hit);
@@ -400,6 +403,9 @@ int Search::AlphaBeta(int depth, int alpha, int beta, uint8_t ply, uint8_t nullD
 
     const bool mateThreat = config.mateThreatExtension && ply <= 2U && !checked && !nullRoot && OpponentHasMateInOne();
     if (stopped) return 0;
+    // An entry searched with the extension satisfies its nominal input
+    // depth. A later, deeper request in this same domain must extend too.
+    const int cacheDepth = depth;
     if (mateThreat) depth += 2;
     int eval = NO_EVAL;
     bool futility = false;
@@ -489,7 +495,7 @@ int Search::AlphaBeta(int depth, int alpha, int beta, uint8_t ply, uint8_t nullD
     // A bound that depends on a stack-limited leaf could be reused on a
     // different path with enough stack to continue searching.
     if (stackHitsAtEntry == result.stackLimitedNodes) {
-        Store(key, depth, best, originalAlpha, beta, hint, eval, ply);
+        Store(key, cacheDepth, best, originalAlpha, beta, hint, eval, ply);
     }
     return best;
 }
