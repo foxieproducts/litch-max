@@ -69,6 +69,9 @@ struct SearchConfig {
     // Experimental shallow scout pruning. Check evasions and sparse endings keep full width.
     bool reverseFutility = false;
     SearchAlgorithm algorithm = SearchAlgorithm::LitchMax;
+    // The Rust port can verify immediate mating threats near the root and
+    // search the defender's legal replies two plies deeper.
+    bool mateThreatExtension = false;
 };
 
 struct SearchResult {

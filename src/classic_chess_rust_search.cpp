@@ -138,6 +138,29 @@ private:
         }
         return !stopped;
     }
+    bool OpponentHasMateInOne() {
+        // The caller is out of check. Ask what the opponent could do after a
+        // pass, with en passant expired. Count every legal checking child.
+        const uint8_t side = position.side;
+        const uint8_t ep = position.en_passant;
+        position.side ^= MCUMAX_BOARD_WHITE | MCUMAX_BOARD_BLACK;
+        position.en_passant = MCUMAX_SQUARE_INVALID;
+        mcumax_position_iterator iterator;
+        mcumax_position_iterator_init(&iterator);
+        Move move;
+        bool mate = false;
+        while (!mate && !stopped && mcumax_position_iterator_next(&position, &iterator, &move)) {
+            mcumax_position_undo undo;
+            if (!mcumax_position_make_generated(&position, move, &undo)) continue;
+            if (mcumax_position_is_check(&position, side) && Visit()) {
+                mate = !mcumax_position_any_legal(&position);
+            }
+            mcumax_position_unmake(&position, &undo);
+        }
+        position.side = side;
+        position.en_passant = ep;
+        return mate;
+    }
     int Leaf(uint8_t ply) const {
         if (nullRoot) return evaluation.Evaluate(position);
         int score;
@@ -375,9 +398,12 @@ int Search::AlphaBeta(int depth, int alpha, int beta, uint8_t ply, uint8_t nullD
         if (low >= std::min(beta, MATE - int(ply) - 1)) return low;
     }
 
+    const bool mateThreat = config.mateThreatExtension && ply <= 2U && !checked && !nullRoot && OpponentHasMateInOne();
+    if (stopped) return 0;
+    if (mateThreat) depth += 2;
     int eval = NO_EVAL;
     bool futility = false;
-    if (!root && !checked && depth <= 7 && beta <= MAX_NON_MATE) {
+    if (!mateThreat && !root && !checked && depth <= 7 && beta <= MAX_NON_MATE) {
         eval = cached && hit.staticEval != NO_EVAL ? hit.staticEval : Leaf(ply);
         futility = depth <= 2;
         // Pruning before move generation must preserve Litch's stalemate contract.
@@ -386,7 +412,7 @@ int Search::AlphaBeta(int depth, int alpha, int beta, uint8_t ply, uint8_t nullD
             return Quiescence(alpha, beta, ply, stackLeft - QUIESCENCE_BYTES);
         }
     }
-    if (config.nullMovePruning && childStack >= NULL_HELPER_BYTES && depth >= 2 && !checked && !root &&
+    if (!mateThreat && config.nullMovePruning && childStack >= NULL_HELPER_BYTES && depth >= 2 && !checked && !root &&
         nullDepth < 2U && nonPawn[SideIndex(position.side)] && mcumax_position_any_legal(&position)) {
         const int reduced = std::max(0, depth - (depth > 6 ? 4 : 3));
         const int nullScore = NullProbe(reduced, beta, ply, nullDepth, childStack - NULL_HELPER_BYTES);
@@ -423,7 +449,7 @@ int Search::AlphaBeta(int depth, int alpha, int beta, uint8_t ply, uint8_t nullD
         if (played == 0 || !config.principalVariationSearch) {
             score = -AlphaBeta(fullDepth, -beta, -alpha, ply + 1U, nullDepth, move, capture, childHint, childStack);
         } else {
-            const bool reduce = config.lateQuietReduction && !checked && depth >= 2 && played >= 4 && quiet;
+            const bool reduce = config.lateQuietReduction && !mateThreat && !checked && depth >= 2 && played >= 4 && quiet;
             int nextDepth = fullDepth;
             if (reduce) {
                 nextDepth = pv ? (played >= 6 ? childDepth * 2 / 3 : childDepth - 1)
