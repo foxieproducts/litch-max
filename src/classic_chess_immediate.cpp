@@ -31,14 +31,14 @@ int SeedLeaf(mcumax_position& child, const internal::EvaluationState& evaluation
 }
 
 bool RankImmediate(mcumax_position& root, ThinkCandidate& out, const EvaluationBackend backend,
-                   internal::EvaluationState& evaluation, bool conversion = false,
+                   internal::EvaluationState* evaluation, bool conversion = false,
                    uint16_t reversibleHalfmoves = KPK_HALFMOVE_UNKNOWN) {
     out = ThinkCandidate{};
-    evaluation.Reset(root, backend);
-    conversion = conversion && backend == EvaluationBackend::Nnue;
+    if (evaluation != nullptr) evaluation->Reset(root, backend);
+    conversion = conversion && backend == EvaluationBackend::Nnue && evaluation != nullptr;
     const bool knownClock = reversibleHalfmoves != KPK_HALFMOVE_UNKNOWN;
     if (conversion && ((knownClock && reversibleHalfmoves >= 100U) ||
-        (evaluation.NnueHasAtMostThreePieces() && internal::DeadMaterial(root)))) return false;
+        (evaluation->NnueHasAtMostThreePieces() && internal::DeadMaterial(root)))) return false;
     const bool drawOnQuiet = conversion && knownClock && reversibleHalfmoves == 99U;
     mcumax_position_iterator iterator{};
     mcumax_position_iterator_init(&iterator);
@@ -49,9 +49,14 @@ bool RankImmediate(mcumax_position& root, ThinkCandidate& out, const EvaluationB
             root.board[move.to] == 0U;
         mcumax_position_undo undo{};
         if (!mcumax_position_make_generated(&root, move, &undo)) continue;
-        evaluation.MadeChild(root, undo);
-        const int score = -SeedLeaf(root, evaluation, conversion, fiftyMoveDraw);
-        evaluation.UnmakingChild(root, undo);
+        int score;
+        if (evaluation != nullptr) {
+            evaluation->MadeChild(root, undo);
+            score = -SeedLeaf(root, *evaluation, conversion, fiftyMoveDraw);
+            evaluation->UnmakingChild(root, undo);
+        } else {
+            score = -Evaluate(root);
+        }
         mcumax_position_unmake(&root, &undo);
         if (out.IsAvailable() && score <= bestScore) continue;
         bestScore = score;
@@ -68,16 +73,24 @@ bool RankImmediate(mcumax_position& root, ThinkCandidate& out, const EvaluationB
     return out.IsAvailable();
 }
 
+// Isolate neural scratch so a handcrafted caller retains its small stack.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#elif defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool RankNnue(mcumax_position& root, ThinkCandidate& out) {
+    internal::EvaluationState evaluation;
+    return RankImmediate(root, out, EvaluationBackend::Nnue, &evaluation);
+}
 } // namespace
 
 bool FindImmediateCandidate(mcumax_position root, ThinkCandidate& out) {
-    internal::EvaluationState evaluation;
-    return RankImmediate(root, out, EvaluationBackend::Handcrafted, evaluation);
+    return RankImmediate(root, out, EvaluationBackend::Handcrafted, nullptr);
 }
 
 bool FindImmediateCandidate(mcumax_position root, ThinkCandidate& out, const EvaluationBackend backend) {
-    internal::EvaluationState evaluation;
-    return RankImmediate(root, out, backend, evaluation);
+    return backend == EvaluationBackend::Nnue ? RankNnue(root, out) : RankImmediate(root, out, backend, nullptr);
 }
 
 bool SearchWorkspace::FindImmediateCandidate(const mcumax_position& position, ThinkCandidate& out,
@@ -94,7 +107,7 @@ bool SearchWorkspace::FindImmediateCandidate(const mcumax_position& position, Th
     static_assert(std::is_trivially_destructible_v<internal::EvaluationState>);
     auto* evaluation = ::new (m_storage) internal::EvaluationState;
     auto root = position;
-    return RankImmediate(root, out, config.evaluationBackend, *evaluation,
+    return RankImmediate(root, out, config.evaluationBackend, evaluation,
                          config.majorPieceConversion, config.reversibleHalfmoves);
 }
 

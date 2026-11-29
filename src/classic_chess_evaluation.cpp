@@ -434,14 +434,24 @@ int Evaluate(const mcumax_position& position)
     return EvaluatePosition(position, terms);
 }
 
+namespace {
+// A handcrafted request must not reserve the full neural accumulator.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#elif defined(_MSC_VER)
+__declspec(noinline)
+#endif
+int EvaluateNnue(const mcumax_position& position)
+{
+    internal::NnueAccumulator accumulator;
+    accumulator.Reset(position);
+    return accumulator.Evaluate(position.side);
+}
+}
+
 int Evaluate(const mcumax_position& position, const EvaluationBackend backend)
 {
-    if (backend == EvaluationBackend::Nnue) {
-        internal::NnueAccumulator accumulator;
-        accumulator.Reset(position);
-        return accumulator.Evaluate(position.side);
-    }
-    return Evaluate(position);
+    return backend == EvaluationBackend::Nnue ? EvaluateNnue(position) : Evaluate(position);
 }
 
 int internal::EvaluateIncremental(const mcumax_position& position, const EvaluationTerms& terms)
