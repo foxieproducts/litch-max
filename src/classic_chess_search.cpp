@@ -11,6 +11,7 @@
 #include "classic_chess_move_order.hpp"
 #include "classic_chess_endgame_evaluation.hpp"
 #include "classic_chess_repetition.hpp"
+#include "classic_chess_rust_search.hpp"
 #include "classic_chess_quiescence_cache.hpp"
 #include "duck_chess_search_workspace.hpp"
 
@@ -461,6 +462,18 @@ SearchResult SearchWorkspace::Run(const mcumax_position& position, const SearchC
     static_assert(sizeof(ClassicState) <= sizeof(m_storage));
     static_assert(alignof(ClassicState) <= alignof(SearchWorkspace));
     static_assert(std::is_trivially_destructible_v<ClassicState>);
+    if (config.algorithm == SearchAlgorithm::Esp32RustChess && !config.staticLeafOnly) {
+        SearchResult preliminary{};
+        if ((config.preliminaryRoot || config.firstRootNodeReserve != 0U) &&
+            config.minimumDepth <= 1U && config.maxDepth != 0U) {
+            auto request = config;
+            request.staticLeafOnly = true;
+            auto* first = ::new (m_storage) ClassicState{};
+            preliminary = first->Run(position, request);
+            if (preliminary.terminal || preliminary.interrupted) return preliminary;
+        }
+        return rust_port::Run(m_storage, position, config, preliminary);
+    }
     auto* state = ::new (m_storage) ClassicState{};
     return state->Run(position, config);
 }
@@ -481,7 +494,8 @@ bool SearchWorkspace::RunDuckPlacement(const char* fen, uint8_t duck,
     return FindBestDuckPlacement(fen, duck, config, destination, stats, cancel, cancelContext);
 }
 
-size_t SearchWorkspace::RequiredBytes() { return sizeof(ClassicState); }
+size_t SearchWorkspace::RequiredBytes() { return std::max(sizeof(ClassicState), rust_port::RequiredBytes()); }
+size_t SearchWorkspace::RustSearchRequiredBytes() { return rust_port::RequiredBytes(); }
 size_t SearchWorkspace::DuckRequiredBytes() {
     return sizeof(duck_chess_search_internal::SearchState);
 }

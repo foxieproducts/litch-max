@@ -49,7 +49,9 @@ if(BUILD_TESTING)
             classic_opening_book
             classic_repetition_key
             classic_rust_endgame
+            classic_rust_search
             classic_rust_see
+            classic_rust_tt
             classic_search
             classic_tables
             continuous_duck_search
@@ -60,6 +62,14 @@ if(BUILD_TESTING)
     endforeach()
     target_sources(test_classic_nnue_incremental PRIVATE test/support/allocation_probe.cpp)
     target_sources(test_classic_search PRIVATE test/support/allocation_probe.cpp)
+    target_sources(test_classic_rust_search PRIVATE test/support/allocation_probe.cpp)
+    add_executable(test_classic_rust_stack_boundary
+        test/test_classic_rust_search/test_main.cpp
+        src/classic_chess_rust_search.cpp
+        test/support/allocation_probe.cpp)
+    target_compile_definitions(test_classic_rust_stack_boundary PRIVATE LITCH_MAX_TEST_RUST_RECURSION_BYTES=736)
+    target_link_libraries(test_classic_rust_stack_boundary PRIVATE litch_max::litch_max)
+    add_test(NAME classic_rust_stack_boundary COMMAND test_classic_rust_stack_boundary)
 
     add_executable(test_classic_nnue_reference test/test_classic_nnue_reference/test_main.cpp)
     target_link_libraries(test_classic_nnue_reference PRIVATE litch_max::litch_max)

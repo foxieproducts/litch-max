@@ -28,6 +28,7 @@ bool FindImmediateCandidate(mcumax_position position, ThinkCandidate& out);
 bool FindImmediateCandidate(mcumax_position position, ThinkCandidate& out, EvaluationBackend backend);
 
 enum class CacheMode : uint8_t { Disabled, MoveOrder, Bounds };
+enum class SearchAlgorithm : uint8_t { LitchMax, Esp32RustChess };
 
 // Depth counts ordinary chess plies. Quiescence work is included in nodes.
 struct SearchConfig {
@@ -67,6 +68,7 @@ struct SearchConfig {
     bool majorPieceConversion = false;
     // Experimental shallow scout pruning. Check evasions and sparse endings keep full width.
     bool reverseFutility = false;
+    SearchAlgorithm algorithm = SearchAlgorithm::LitchMax;
 };
 
 struct SearchResult {
@@ -75,6 +77,8 @@ struct SearchResult {
     uint8_t completedDepth = 0U;
     uint32_t nodes = 0U;
     uint32_t horizonNodes = 0U;
+    // Legal static leaves reached when the Rust search exhausted its stack budget.
+    uint32_t stackLimitedNodes = 0U;
     uint32_t cacheOrderHits = 0U;
     uint32_t cacheCutoffs = 0U;
     uint32_t reversibleBoundRefusals = 0U;
@@ -117,6 +121,7 @@ public:
                           bool (*cancel)(void*), void* cancelContext);
     // Bytes used by each variant within the shared reservation.
     static size_t RequiredBytes();
+    static size_t RustSearchRequiredBytes();
     static size_t DuckRequiredBytes();
 
 private:
