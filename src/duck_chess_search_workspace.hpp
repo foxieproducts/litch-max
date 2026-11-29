@@ -50,6 +50,7 @@ struct Frame {
     bool haveBest = false;
     bool exhausted = false;
     bool preferredEmitted = false;
+    bool leafPiecesPrepared = false;
 
     void Begin(const duck_chess_rules_internal::DuckPosition& root, uint8_t blocker,
                uint8_t depth, int32_t lower, int32_t upper,

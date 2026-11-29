@@ -220,6 +220,36 @@ void TestPreferredCompoundCoverage() {
     }
 }
 
+void TestEvaluationAcrossDuckPlacements(DuckChessAnalysisWorkspace& workspace) {
+    struct Fixture {
+        const char* fen;
+        uint8_t duck;
+        uint32_t seed;
+        const char* move;
+        uint8_t destination;
+        int32_t score;
+    };
+    // Measured with the original scalar evaluator. En passant and an ordinary
+    // rook capture change which pieces may attack each new blocker square.
+    const Fixture fixtures[]{
+        {"4k3/8/8/3pP3/8/8/8/K7 w - d6 0 2", Square("c4"), 99523U, "e5d6", Square("d7"), 977},
+        {"r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", Square("b1"), 127U, "h1h8", Square("a7"), 4481},
+    };
+    for (const auto& fixture : fixtures) {
+        DuckChessSearchConfig config;
+        config.workspace = &workspace;
+        config.maxNodes = 8192U;
+        config.maxDepth = 15U;
+        config.rngSeed = fixture.seed;
+        DuckChessTurn best;
+        DuckChessSearchStats stats;
+        Check(FindBestDuckChessTurn(fixture.fen, fixture.duck, config, best, stats) &&
+              best.chessMove == fixture.move && best.duckDestination == fixture.destination &&
+              best.score == fixture.score && stats.completedDepth == 2U && stats.nodesVisited == 8192U,
+              "reused leaf material and occupancy match the original compound search");
+    }
+}
+
 void TestTerminalAndFowled(DuckChessAnalysisWorkspace& workspace) {
     constexpr char FEN[] = "4k3/8/8/8/8/8/4Q3/4K3 w - - 0 1";
     DuckChessSearchStats stats;
@@ -247,6 +277,7 @@ int main() {
     TestTacticalReply(workspace);
     TestEveryPromotion(workspace);
     TestPreferredCompoundCoverage();
+    TestEvaluationAcrossDuckPlacements(workspace);
     TestTerminalAndFowled(workspace);
     std::puts("continuous Duck production search passed");
     return 0;

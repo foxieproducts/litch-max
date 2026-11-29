@@ -25,6 +25,10 @@ The worker’s weighted recursion limit accounts for main search, quiescence and
 
 Pass that workspace in `DuckChessSearchConfig::workspace` for a full Duck turn on a small task stack. The convenience call without an owner uses 5,568 bytes of automatic scratch on Xtensa, in addition to ordinary call frames. Duck placement requires no search workspace. [Duck search configuration](../include/litch_max/duck_chess_search.hpp)
 
+The Duck evaluator computes piece occupancy and material once for each chess move, then reuses them across its legal Duck placements. At 240 MHz on the development S3, an interleaved comparison of six positions repeated three times gave a median speedup of 1.97× for a full turn at 8,192 nodes. The move, Duck square, score and completed depth agreed in all 18 pairs. A separate 18-pair comparison of 16 placement calls per trial gave a median speedup of 2.53× and the same selected squares. Both implementations ran in the same firmware with board services active. [Duck evaluator](../src/duck_chess_analysis.cpp) · [Fixed-work regression positions](../test/test_continuous_duck_search/test_main.cpp)
+
+For Classic applications with a second execution lane, the portable API accepts caller-owned secondary storage and a synchronous executor. A single-worker application needs only its ordinary workspace. [Two-worker storage and scheduling](parallel_classic_search.md)
+
 Check the production ELF after each compiler or search change. The verifier compares the actual Xtensa entry frames against the source charges and adds the fixed firmware call chain. The remaining stack must accommodate leaf evaluation, move legality, callbacks and FreeRTOS context. Record the minimum free worker stack with a real board search and active Bluetooth. The calibrated build caps nominal iterative depth at 12 plies.
 
 ```sh

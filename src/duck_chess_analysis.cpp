@@ -9,7 +9,6 @@ namespace litch_max::duck_chess_search_internal {
 namespace {
 using duck_chess_rules_internal::DuckPosition;
 using duck_chess_rules_internal::GenerateDestinations;
-using duck_chess_rules_internal::IsPieceForSide;
 using duck_chess_rules_internal::LowerPiece;
 constexpr char PROMOTIONS[]{'q', 'r', 'b', 'n'};
 
@@ -35,6 +34,7 @@ bool LoadMove(Frame& frame, const CompoundMove& move) {
     parsed.promotionSuffixLower = move.promotion;
     duck_chess_rules_internal::MoveCapture capture;
     if (!duck_chess_rules_internal::ApplyMove(frame.afterChess, frame.duck, parsed, capture)) return false;
+    frame.leafPiecesPrepared = false;
     frame.candidate = move;
     frame.candidate.capturedKing = LowerPiece(capture.piece) == 'k';
     if (frame.candidate.capturedKing) frame.candidate.duck = DUCK_CHESS_INVALID_SQUARE;
@@ -86,15 +86,42 @@ struct SideAnalysis {
     bool kingCapture = false;
 };
 
-SideAnalysis Analyze(const DuckPosition& position, uint8_t duck) {
+// A chess move fixes the pieces and material for every subsequent choice of
+// blocker. The blocker still participates in the complete legal-move query.
+struct Pieces {
+    uint64_t occupied[2]{};
+    int32_t whiteMaterial = 0;
+};
+
+Pieces PreparePieces(const DuckPosition& position) {
+    Pieces pieces;
+    uint64_t square = 1;
+    for (const char piece : position.board) {
+        if (piece != '\0') {
+            const bool white = duck_chess_rules_internal::IsWhitePiece(piece);
+            pieces.occupied[white ? 0 : 1] |= square;
+            const int32_t worth = PieceValue(piece);
+            pieces.whiteMaterial += white ? worth : -worth;
+        }
+        square <<= 1U;
+    }
+    return pieces;
+}
+
+SideAnalysis Analyze(const DuckPosition& position, uint8_t duck, const Pieces& pieces) {
     SideAnalysis result;
     const char enemyKing = position.sideToMove == SideToMove::White ? 'k' : 'K';
-    for (uint8_t from = 0U; from < 64U; ++from) {
+    const unsigned side = static_cast<unsigned>(position.sideToMove);
+    uint64_t sources = pieces.occupied[side];
+    while (sources != 0U) {
+        const auto from = static_cast<uint8_t>(__builtin_ctzll(sources));
+        sources &= sources - 1U;
         uint64_t destinations = GenerateDestinations(position, duck, from);
+        result.moves += static_cast<uint16_t>(__builtin_popcountll(destinations));
+        destinations &= pieces.occupied[1U - side];
         while (destinations != 0ULL) {
             const uint8_t to = static_cast<uint8_t>(__builtin_ctzll(destinations));
             destinations &= destinations - 1ULL;
-            ++result.moves;
             result.kingCapture = result.kingCapture || position.board[to] == enemyKing;
             result.bestCapture = std::max(result.bestCapture, PieceValue(position.board[to]));
         }
@@ -102,17 +129,14 @@ SideAnalysis Analyze(const DuckPosition& position, uint8_t duck) {
     return result;
 }
 
-int32_t Evaluate(const DuckPosition& position, uint8_t duck) {
-    const auto current = Analyze(position, duck);
+int32_t Evaluate(const DuckPosition& position, uint8_t duck, const Pieces& pieces) {
+    const auto current = Analyze(position, duck, pieces);
     // No-move wins and available king captures are real Duck terminal facts.
     if (current.moves == 0U || current.kingCapture) return WIN;
     auto opposite = position;
     opposite.sideToMove = position.sideToMove == SideToMove::White ? SideToMove::Black : SideToMove::White;
-    const auto other = Analyze(opposite, duck);
-    int32_t material = 0;
-    for (const char piece : position.board) {
-        material += IsPieceForSide(piece, position.sideToMove) ? PieceValue(piece) : -PieceValue(piece);
-    }
+    const auto other = Analyze(opposite, duck, pieces);
+    const int32_t material = position.sideToMove == SideToMove::White ? pieces.whiteMaterial : -pieces.whiteMaterial;
     return material * 10 + current.moves * 3 - other.moves * 4 +
         current.bestCapture - other.bestCapture * 2 - (other.kingCapture ? 10000 : 0);
 }
@@ -269,6 +293,7 @@ bool SearchState::Run(const DuckPosition& root, uint8_t duck,
     const uint8_t depthLimit = std::min<uint8_t>(requestedDepth, FRAME_COUNT - 1U);
     bool havePublished = false;
     CompoundMove previous{};
+    Pieces leafPieces;
     for (uint8_t depth = 1U; depth <= depthLimit; ++depth) {
         uint8_t ply = 0U;
         BeginFrame(0U, root, duck, depth, -INFINITY_SCORE, INFINITY_SCORE, previous);
@@ -287,8 +312,17 @@ bool SearchState::Run(const DuckPosition& root, uint8_t duck,
                 ++ply;
                 continue;
             }
-            const int32_t score = frame.remaining == 0U ? Evaluate(frame.position, frame.duck) :
-                (frame.haveMove ? frame.score : WIN);
+            int32_t score = frame.haveMove ? frame.score : WIN;
+            if (frame.remaining == 0U) {
+                // A depth-one parent visits all placements of its current
+                // chess move consecutively. LoadMove invalidates this group.
+                Frame& parent = frames[ply - 1U];
+                if (!parent.leafPiecesPrepared) {
+                    leafPieces = PreparePieces(frame.position);
+                    parent.leafPiecesPrepared = true;
+                }
+                score = Evaluate(frame.position, frame.duck, leafPieces);
+            }
             if (frame.remaining != 0U && frame.haveBest) {
                 orderCache[frame.orderKey & (orderCache.size() - 1U)] = {frame.orderKey, frame.best};
             }
@@ -336,6 +370,7 @@ bool PlaceDuck(const DuckPosition& position, uint8_t duck,
                void* cancelContext) {
     int32_t best = -INFINITY_SCORE;
     uint32_t bestTie = std::numeric_limits<uint32_t>::max();
+    const Pieces pieces = PreparePieces(position);
     for (uint8_t square = 0U; square < 64U; ++square) {
         config.progressObserver.Publish(stats.nodesVisited);
         if (cancel != nullptr && cancel(cancelContext)) stats.canceled = true;
@@ -343,7 +378,7 @@ bool PlaceDuck(const DuckPosition& position, uint8_t duck,
         if (square == duck || position.board[square] != '\0') continue;
         ++stats.nodesVisited;
         ++stats.candidateTurns;
-        const int32_t score = -Evaluate(position, square);
+        const int32_t score = -Evaluate(position, square, pieces);
         const uint32_t tie = TieKey(config.rngSeed, CompoundMove{0U, 0U, '\0', square});
         if (destination == DUCK_CHESS_INVALID_SQUARE || score > best || (score == best && tie < bestTie)) {
             destination = square;
@@ -385,7 +420,7 @@ bool FindImmediateDuckChessTurn(const char* fen, const uint8_t duck,
             MoveCapture capture;
             if (!ApplyMove(after, duck, move, capture)) continue;
             const bool kingCapture = LowerPiece(capture.piece) == 'k';
-            const int32_t score = kingCapture ? WIN : -Evaluate(after, duck);
+            const int32_t score = kingCapture ? WIN : -Evaluate(after, duck, PreparePieces(after));
             if (found && score <= bestScore) continue;
             found = true;
             bestScore = score;
@@ -399,7 +434,7 @@ bool FindImmediateDuckChessTurn(const char* fen, const uint8_t duck,
     config.maxNodes = 0U;
     DuckChessSearchStats stats;
     if (!PlaceDuck(bestPosition, duck, config, best.duck, stats, nullptr, nullptr)) return false;
-    return FormatTurn(best, -Evaluate(bestPosition, best.duck), outTurn);
+    return FormatTurn(best, -Evaluate(bestPosition, best.duck, PreparePieces(bestPosition)), outTurn);
 }
 
 } // namespace litch_max
