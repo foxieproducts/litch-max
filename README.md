@@ -2,6 +2,8 @@
 
 Litch-Max is the portable C and C++ chess engine used in the Foxie Litch electronic chessboard. It provides Classic and Duck chess rules, legal moves and bounded search. It runs on a desktop or a microcontroller without an Arduino or FreeRTOS dependency.
 
+Pull requests for the engine, its tests and its documentation are welcome. [Contributing to Litch-Max](CONTRIBUTING.md)
+
 See the illuminated board and companion app on the Foxie Products site. [Meet Litch](https://foxieproducts.com/#litch) · [Board and assembly photos](https://foxieproducts.com/#build) · [Play and Game Review screenshots](https://foxieproducts.com/#features) · [Litchcraft gallery](https://foxieproducts.com/#litchcraft-screenshots) · [Buy a Litch board](https://foxieproducts.com/#buy)
 
 ## Litch-Max 1.1.0 release notes
@@ -17,12 +19,12 @@ Foxie’s contribution is the C++ port, its fixed-memory integration with Classi
 
 ## Build
 
-Use CMake 3.20 or newer, a C11 compiler and a C++17 compiler.
+Use CMake 3.20 or newer, a C11 compiler and a C++17 compiler. Install Python 3 to include the network embedding and S3 stack verifier tests.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 2
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure --no-tests=error
 ```
 
 In a CMake project, add this directory with `add_subdirectory` and link `litch_max::litch_max`. Set `BUILD_TESTING=OFF` when you only need the library. PlatformIO can use the included [library manifest](library.json).
