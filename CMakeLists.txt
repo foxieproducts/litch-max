@@ -58,6 +58,7 @@ if(BUILD_TESTING)
             classic_tables
             continuous_duck_search
             duck_chess_rules
+            duck_metadata_guards
             historical_state)
         add_executable(test_${suite} "test/test_${suite}/test_main.cpp")
         target_link_libraries(test_${suite} PRIVATE litch_max::litch_max)

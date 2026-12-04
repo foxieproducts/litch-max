@@ -145,7 +145,12 @@ void AddPawnCaptures(const DuckPosition& position,
             mask |= 1ULL << target;
             continue;
         }
-        if (target != position.enPassantSquare) {
+        // Setup FEN accepts historical metadata independently of placement.
+        // That metadata must not turn a friendly occupied square, or a pawn
+        // on another rank, into an en-passant capture.
+        const int enPassantRank = position.sideToMove == SideToMove::White ? 2 : 5;
+        if (targetPiece != '\0' || target != position.enPassantSquare ||
+            rank != enPassantRank) {
             continue;
         }
         const uint8_t captured = static_cast<uint8_t>(target - direction * 8);
