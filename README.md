@@ -1,6 +1,6 @@
 # Litch-Max
 
-Litch-Max is the portable C and C++ chess engine used in the Foxie Litch electronic chessboard. It provides Classic and Duck chess rules, legal moves and bounded search. It runs on a desktop or a microcontroller without an Arduino or FreeRTOS dependency.
+Litch-Max is the portable C and C++ chess engine in the Foxie Litch electronic chessboard. Its 1.1.0 Classic engine pairs alpha-beta search with an **efficiently updatable neural network (NNUE)**. The search explores legal continuations. The network scores the positions it reaches, updating its inputs as pieces move or are captured. Duck chess has its own rules, search and evaluator. The library runs on desktops and microcontrollers without an Arduino or FreeRTOS dependency.
 
 Pull requests for the engine, its tests and its documentation are welcome. [Contributing to Litch-Max](CONTRIBUTING.md)
 
@@ -9,7 +9,7 @@ See the illuminated board and companion app on the Foxie Products site. [Meet Li
 ## Litch-Max 1.1.0 release notes
 
 - Surprise, motherducker. Your skeletons went to chess school.
-- Classic uses the ESP32 Rust Chess trained evaluator and search on the S3. The portable library also supports the original handcrafted engine. [Playing strength and board timings](#classic-playing-strength)
+- Classic Level 11 measured **about 2,650 Elo on the Stockfish 17.1 benchmark** with one minute of search work per move on a single 240 MHz ESP32-S3 worker. In a separate head-to-head, 1.1.0 scored 51 wins, 21 draws and zero losses against the shipped 1.0.0 engine. [Playing strength and test conditions](#classic-playing-strength)
 
 ## Engine credits
 
@@ -71,6 +71,8 @@ For a microcontroller build, see the [hardware and search tuning guide](docs/har
 
 ## Classic playing strength
 
+The Level 11 estimate is **2,651 Elo** (95% interval **2,582–2,721**) on Stockfish 17.1’s nominal strength scale. The desktop runner played 222 games from 111 color-reversed openings. Litch-Max received a per-move node allowance measured in the board firmware at its 60-second limit. Stockfish had one second per move, one thread and 64 MiB of hash. This measures Classic play under that protocol. A human tournament rating would need games calibrated to that rating pool. [Match protocol and opening-pair results](https://github.com/foxieproducts/litch/blob/main/tools/elo/classic_strength_1_1.json)
+
 On the 240 MHz Litch development S3, Litch-Max 1.1.0 completed a median of 9.5 plies at a 30-second move limit and 11 plies at a 60-second limit across the same six positions. Litch-Max 1.0.0 completed 6. Median move times were 29.750, 47.420 and 60.017 seconds respectively. The 1.1.0 firmware’s first ten CPU levels returned their moves in 9–48 ms at the median for each level. Its separate novice calibration against Lucas Chess opponents ranged from 342 at Level 1 to 1,311 at Level 10. [Board measurements and memory guide](docs/hardware_and_search.md)
 
 With each opponent limited to the work its own firmware completed on the board at a 60-second setting, 1.1.0 scored 51 wins, 21 draws and no losses against 1.0.0. The relative gain was +307 Elo (95% paired-opening bootstrap interval +247 to +387). At equal work of 131,072 nodes per move, it scored 54 wins, 17 draws and one loss, or +327 Elo (+255 to +417). Across another 72 games, the new 60-second profile beat the 30-second profile by 19 wins, 46 draws and seven losses, +59 Elo (+15 to +104). Each opening was played twice with colors reversed. These matches used the full product CPU policy on a native executable with measured board limits. The firmware repository contains the per-opening outcomes and reproduction commands under `tools/elo`. [Litch firmware and measurement tools](https://github.com/foxieproducts/litch)
@@ -105,7 +107,7 @@ The Level 11 match budget of 273,280 nodes per move came from the lowest node co
 
 Litch-Max uses mcu-max’s board representation and move generator. Its Classic search and evaluation determine how deeply it explores each position within the caller’s budget. [Classic search](src/classic_chess_search.cpp) · [mcu-max provenance](docs/mcu_max_provenance.md)
 
-Classic updates material, piece-square scores and pawn information as it makes and undoes moves. The board integration supplies the time limit, node budget and cooperative scheduling callbacks.
+The 1.1.0 Classic network uses 768 piece-square inputs and 128 accumulator lanes for each side's perspective. It keeps 100,640 bytes of read-only weights and biases in mapped flash. The S3 firmware uses an 11,600-byte search workspace and a separate 8,192-byte task stack. One worker can search offline without external RAM. The board supplies the time limit, node budget and cooperative scheduling callbacks. [Network architecture and weights](vendor/esp32-rust-chess/README.md) · [S3 memory layout](docs/hardware_and_search.md)
 
 In the Litch 1.0 board calibration, Level 11 searched 273,280 nodes in the Italian opening and 315,520 nodes in the middlegame. Both searches completed six plies near the 60-second limit. The [hardware guide](docs/hardware_and_search.md) gives the measurement conditions and results across all eleven levels. [Calibration data](https://github.com/foxieproducts/litch/blob/main/tools/elo/classic_strength_1_0.json) · [Benchmark positions](https://github.com/foxieproducts/litch/blob/main/src/engine_benchmark.cpp)
 
