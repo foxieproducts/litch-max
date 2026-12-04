@@ -82,10 +82,13 @@ void AddCastling(const DuckPosition& position,
                  const uint8_t duckSquare,
                  const uint8_t fromSquare,
                  uint64_t& mask) {
+    const uint8_t sideRights = position.sideToMove == SideToMove::White
+        ? static_cast<uint8_t>(WhiteKingSide | WhiteQueenSide)
+        : static_cast<uint8_t>(BlackKingSide | BlackQueenSide);
     for (size_t i = 0U; i < CHESS_CASTLING_PATTERNS.size(); ++i) {
         const CastlingPattern& pattern = CHESS_CASTLING_PATTERNS[i];
         if (fromSquare != pattern.kingFrom ||
-            (position.castlingRights & CastlingRightForPattern(i)) == 0U) {
+            (position.castlingRights & sideRights & CastlingRightForPattern(i)) == 0U) {
             continue;
         }
         const char rook = position.sideToMove == SideToMove::White ? 'R' : 'r';

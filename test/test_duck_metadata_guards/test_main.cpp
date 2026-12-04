@@ -52,6 +52,10 @@ int main() {
         {"HSTATE-DUCK-EP-OWN-TARGET-B", "4k3/8/8/8/3Pp3/3n4/8/4K3 b - d3 0 1", "e4d3"},
         {"HSTATE-DUCK-EP-WRONG-RANK-W", "4k3/8/8/8/3pP3/8/8/4K3 w - d5 0 1", "e4d5"},
         {"HSTATE-DUCK-EP-WRONG-RANK-B", "4k3/8/8/3Pp3/8/8/8/4K3 b - d4 0 1", "e5d4"},
+        {"HSTATE-DUCK-CASTLE-WRONG-SIDE-WK", "4K2R/8/8/8/8/8/8/4k3 w k - 0 1", "e8g8"},
+        {"HSTATE-DUCK-CASTLE-WRONG-SIDE-WQ", "R3K3/8/8/8/8/8/8/4k3 w q - 0 1", "e8c8"},
+        {"HSTATE-DUCK-CASTLE-WRONG-SIDE-BK", "4K3/8/8/8/8/8/8/4k2r b K - 0 1", "e1g1"},
+        {"HSTATE-DUCK-CASTLE-WRONG-SIDE-BQ", "4K3/8/8/8/8/8/8/r3k3 b Q - 0 1", "e1c1"},
     };
     for (const auto& fixture : fixtures) Reject(fixture);
     // In permissive setup positions an occupied enemy target is an ordinary
