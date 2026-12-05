@@ -9,7 +9,7 @@ See the illuminated board and companion app on the Foxie Products site. [Meet Li
 ## Litch-Max 1.1.0 release notes
 
 - Surprise, motherducker. Your skeletons went to chess school.
-- Classic Level 11 measured **about 2,520 Elo against Stockfish 19's rated settings** using a single 240 MHz ESP32-S3 worker's 60-second search allowance. The same benchmark with Stockfish 17.1 gave about 2,650. In a separate head-to-head, 1.1.0 scored 51 wins, 21 draws and zero losses against the shipped 1.0.0 engine. [Playing strength and test conditions](#classic-playing-strength)
+- Classic Level 11 measured **about 2,520 on Stockfish 19’s nominal Elo scale** in desktop games using a single 240 MHz ESP32-S3 worker’s one-minute search allowance. In a separate match, 1.1.0 scored 51 wins, 21 draws and no losses against the shipped 1.0.0 engine. [Playing strength and test conditions](#classic-playing-strength)
 
 ## Engine credits
 
