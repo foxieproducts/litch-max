@@ -9,7 +9,7 @@ See the illuminated board and companion app on the Foxie Products site. [Meet Li
 ## Litch-Max 1.1.0 release notes
 
 - Surprise, motherducker. Your skeletons went to chess school.
-- Classic Level 11 measured **about 2,650 Elo on the Stockfish 17.1 benchmark** with one minute of search work per move on a single 240 MHz ESP32-S3 worker. In a separate head-to-head, 1.1.0 scored 51 wins, 21 draws and zero losses against the shipped 1.0.0 engine. [Playing strength and test conditions](#classic-playing-strength)
+- Classic Level 11 measured **about 2,520 Elo against Stockfish 19's rated settings** using a single 240 MHz ESP32-S3 worker's 60-second search allowance. The same benchmark with Stockfish 17.1 gave about 2,650. In a separate head-to-head, 1.1.0 scored 51 wins, 21 draws and zero losses against the shipped 1.0.0 engine. [Playing strength and test conditions](#classic-playing-strength)
 
 ## Engine credits
 
@@ -71,7 +71,7 @@ For a microcontroller build, see the [hardware and search tuning guide](docs/har
 
 ## Classic playing strength
 
-The Level 11 estimate is **2,651 Elo** (95% interval **2,582–2,721**) on Stockfish 17.1’s nominal strength scale. The desktop runner played 222 games from 111 color-reversed openings. Litch-Max received a per-move node allowance measured in the board firmware at its 60-second limit. Stockfish had one second per move, one thread and 64 MiB of hash. This measures Classic play under that protocol. A human tournament rating would need games calibrated to that rating pool. [Match protocol and opening-pair results](https://github.com/foxieproducts/litch/blob/main/tools/elo/classic_strength_1_1.json)
+The Level 11 estimate is **2,516 Elo** (95% interval **2,437–2,601**) on Stockfish 19’s nominal strength scale. Litch-Max won 158 games, drew 32 and lost 32. With Stockfish 17.1 the estimate was **2,651** (2,582–2,721). Each desktop match used the same 111 openings with colors reversed and a 253,266-node allowance per Litch-Max move, calibrated on the S3 at the 60-second setting. Stockfish had one second per move, one thread and 64 MiB of hash. The current search reproduced all 10,735 Litch-Max moves played after the supplied openings in the Stockfish 19 match. A human tournament rating would need games calibrated to that pool. [Opponent results and measurement method](https://github.com/foxieproducts/litch/blob/main/docs/release/litch_firmware_1.0.6.md#what-the-stockfish-ratings-mean)
 
 On the 240 MHz Litch development S3, Litch-Max 1.1.0 completed a median of 9.5 plies at a 30-second move limit and 11 plies at a 60-second limit across the same six positions. Litch-Max 1.0.0 completed 6. Median move times were 29.750, 47.420 and 60.017 seconds respectively. The 1.1.0 firmware’s first ten CPU levels returned their moves in 9–48 ms at the median for each level. Its separate novice calibration against Lucas Chess opponents ranged from 342 at Level 1 to 1,311 at Level 10. [Board measurements and memory guide](docs/hardware_and_search.md)
 
