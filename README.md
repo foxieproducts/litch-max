@@ -6,10 +6,22 @@ Pull requests for the engine, its tests and its documentation are welcome. [Cont
 
 See the illuminated board and companion app on the Foxie Products site. [Meet Litch](https://foxieproducts.com/#litch) · [Board and assembly photos](https://foxieproducts.com/#build) · [Play and Game Review screenshots](https://foxieproducts.com/#features) · [Litchcraft gallery](https://foxieproducts.com/#litchcraft-screenshots) · [Buy a Litch board](https://foxieproducts.com/#buy)
 
+## What fits on the board
+
+| At the table | Inside Litch-Max 1.1.0 |
+| --- | --- |
+| Play Classic or Duck chess | The open-source library runs on a microcontroller or desktop. Classic uses Jan Blaha’s ESP32 Rust Chess search and trained NNUE evaluator ported to C++17. Duck has its own move generator and evaluator. Even the duck has to wait its turn. [Engine credits](#engine-credits) |
+| Play the opening or finish a pawn ending offline | The Classic opening book contains 408 positions with verified legal replies. With two kings and a pawn, a 24 KiB bitbase gives an exact win-or-draw result for eligible positions. [Opening book](tools/engine_knowledge/generate_opening_book.md) · [King-and-pawn probe](include/litch_max/classic_chess_kpk.hpp) |
+| Ask for a hint and keep playing | A board or phone worker can publish a legal candidate, refine it, and stop when its deadline arrives or the position changes. Classic search budgets stack space before descending another ply. [Search limits](src/classic_chess_rust_search.cpp) · [Phone hint worker](https://github.com/foxieproducts/litch/tree/main/app/native/litch_hint) |
+| Run the same weights on different hardware | The 1.0.6 board uses scalar inference. The optional ESP32-S3 vector kernels check their arithmetic against the scalar result before use. A host with two execution lanes can also opt into parallel Classic search. [S3 kernels and measurements](docs/hardware_and_search.md#esp32-s3-vector-kernels) · [Parallel search](docs/parallel_classic_search.md) |
+| Reproduce a board decision on a desktop | The UCI match runner can give the engine the same position, policy and measured node budget. It reproduced all 10,735 post-opening Litch-Max moves from the Stockfish 19 match. [Match conditions](#classic-playing-strength) · [UCI tooling](https://github.com/foxieproducts/litch/tree/main/tools/uci) |
+
+Estimates for the first ten board levels range from 342 to 1,311 on the Lucas Chess novice scale. At Level 11 the board-calibrated engine measured 2,516 on Stockfish 19’s nominal scale and 2,651 on Stockfish 17.1’s. [Opponents, clocks and confidence intervals](#classic-playing-strength)
+
 ## Litch-Max 1.1.0 release notes
 
 - Surprise, motherducker. Your skeletons went to chess school.
-- Classic Level 11 measured **about 2,520 on Stockfish 19’s nominal Elo scale** in desktop games using a single 240 MHz ESP32-S3 worker’s one-minute search allowance. In a separate match, 1.1.0 scored 51 wins, 21 draws and no losses against the shipped 1.0.0 engine. [Playing strength and test conditions](#classic-playing-strength)
+- Classic Level 11 measured **2,516 on Stockfish 19’s nominal Elo scale** in desktop games using a single 240 MHz ESP32-S3 worker’s one-minute search allowance. In a separate match, 1.1.0 scored 51 wins, 21 draws and no losses against the shipped 1.0.0 engine. [Playing strength and test conditions](#classic-playing-strength)
 
 ## Engine credits
 
