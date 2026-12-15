@@ -120,7 +120,7 @@ uint8_t RequiredShield(const DuckPosition& p, uint8_t from, uint8_t to, bool whi
         const int s = r * 8 + f;
         return s == from ? '\0' : p.board[s];
     };
-    // Called only for Q/R/RR/RRB plus king against a lone king.
+    // Called only for supported slider endings against a lone king.
     uint8_t required = ANY_SHIELD;
     for (int dr = -1; dr <= 1; ++dr) for (int df = -1; df <= 1; ++df) {
         if (dr == 0 && df == 0) continue;
@@ -174,8 +174,8 @@ Pieces PreparePieces(const DuckPosition& position) {
     }
     for (unsigned side = 0; side < 2; ++side) {
         const unsigned enemy = 1U - side;
-        const bool supported = (counts[enemy] == 2 && (rooks[enemy] == 1 || queens[enemy] == 1)) ||
-            (counts[enemy] == 3 && rooks[enemy] == 2) ||
+        const bool supported = (counts[enemy] == 2 && (rooks[enemy] == 1 || queens[enemy] == 1 || bishops[enemy] == 1)) ||
+            (counts[enemy] == 3 && (rooks[enemy] == 2 || (rooks[enemy] == 1 && bishops[enemy] == 1))) ||
             (counts[enemy] == 4 && rooks[enemy] == 2 && bishops[enemy] == 1);
         if (counts[side] != 1 || pieces.king[side] >= 64 || pieces.king[enemy] >= 64 || !supported) continue;
         pieces.loneSide = static_cast<uint8_t>(side);

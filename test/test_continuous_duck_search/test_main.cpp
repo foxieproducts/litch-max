@@ -314,6 +314,10 @@ void TestLoneKingGeometry() {
         {"8/3rr3/2k5/8/8/8/8/K7 w - - 0 1", "a1"},
         {"7k/8/8/8/8/2K5/2BRR3/8 b - - 0 1", "h8"},
         {"8/2brr3/2k5/8/8/8/8/K7 w - - 0 1", "a1"},
+        {"7k/8/8/8/8/2K5/2BR4/8 b - - 0 1", "h8"},
+        {"8/2br4/2k5/8/8/8/8/K7 w - - 0 1", "a1"},
+        {"7k/8/8/8/8/2K5/2B5/8 b - - 0 1", "h8"},
+        {"8/2b5/2k5/8/8/8/8/K7 w - - 0 1", "a1"},
         {"8/8/8/8/8/2k5/1R6/KR6 b - - 0 1", "c3"},
         {"kr6/1r6/2K5/8/8/8/8/8 w - - 0 1", "c6"},
     };
@@ -328,6 +332,53 @@ void TestLoneKingGeometry() {
                   "cached escape geometry matches all legal complete turns");
         }
     }
+}
+
+void TestSliderCaptureTransitions(DuckChessAnalysisWorkspace& workspace) {
+    using namespace duck_chess_rules_internal;
+    struct Fixture { const char* fen; const char* move; const char* king; SideToMove lone; };
+    const Fixture fixtures[]{
+        {"8/8/8/8/8/2k5/1R6/KRB5 b - - 0 1", "c3b2", "b2", SideToMove::Black},
+        {"krb5/1r6/2K5/8/8/8/8/8 w - - 0 1", "c6b7", "b7", SideToMove::White},
+        {"8/8/8/8/8/2k5/1R6/K1B5 b - - 0 1", "c3b2", "b2", SideToMove::Black},
+        {"k1b5/1r6/2K5/8/8/8/8/8 w - - 0 1", "c6b7", "b7", SideToMove::White},
+    };
+    for (const auto& f : fixtures) {
+        DuckPosition p;
+        ParsedUciMove move;
+        MoveCapture capture;
+        const uint8_t duck = Square("h4");
+        Check(ParseDuckPosition(f.fen, p) && TryParseUciMove(f.move, move) &&
+              ApplyMove(p, duck, move, capture) && LowerPiece(capture.piece) == 'r',
+              "rook capture applies in slider transition");
+        p.sideToMove = f.lone;
+        Check(duck_chess_search_internal::CountSafeLoneKingEscapes(p, duck) ==
+              EnumeratedEscapes(p, duck, Square(f.king)), "slider descendant agrees with full turns");
+    }
+    DuckPosition bare;
+    Check(ParseDuckPosition("7k/8/8/8/8/2K5/8/8 w - - 0 1", bare) &&
+          duck_chess_search_internal::CountSafeLoneKingEscapes(bare, Square("d4")) == -1,
+          "bare kings do not inherit slider pressure");
+    DuckChessSearchConfig config;
+    config.workspace = &workspace;
+    config.maxDepth = 1;
+    config.maxNodes = 100000;
+    DuckChessTurn turn;
+    DuckChessSearchStats stats;
+    Check(FindBestDuckChessTurn("7k/8/8/8/8/2K5/2B5/8 w - - 0 1", Square("d4"), config, turn, stats) &&
+          !turn.capturedKing && turn.score < duck_chess_search_internal::WIN - 1,
+          "bishop pressure alone is not a terminal win");
+    const char* hanging = "8/8/8/8/8/2k5/1R6/5B1K w - - 0 1";
+    DuckChessMoveResult applied;
+    Check(FindBestDuckChessTurn(hanging, Square("d4"), config, turn, stats) &&
+          TryApplyDuckMove(hanging, Square("d4"), turn.chessMove.CStr(), applied),
+          "material protection search completes");
+    DuckPosition after;
+    Check(ParseDuckPosition(applied.resultingFen.CStr(), after), "material protection result parses");
+    uint8_t rook = 64;
+    for (uint8_t s = 0; s < 64; ++s) if (after.board[s] == 'R') rook = s;
+    Check(rook < 64 && (GenerateDestinations(after, turn.duckDestination, Square("c3")) & (1ULL << rook)) == 0,
+          "a hollow threat does not leave the rook capturable");
 }
 
 // Reconstruct the depth-one leaf for the Q versus K switch fixture from
@@ -449,6 +500,7 @@ int main() {
     TestEvaluationAcrossDuckPlacements(workspace);
     TestTerminalAndFowled(workspace);
     TestLoneKingGeometry();
+    TestSliderCaptureTransitions(workspace);
     TestEndgameRepeatPreference(workspace);
     std::puts("continuous Duck production search passed");
     return 0;
