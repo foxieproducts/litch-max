@@ -268,6 +268,104 @@ void TestTerminalAndFowled(DuckChessAnalysisWorkspace& workspace) {
     Check(!FindBestDuckChessTurn("8/8/8/8/8/8/8/7k w - - 0 1", Square("a4"), config, best, stats) && stats.completed,
           "fowled side has no invented move");
 }
+
+// Independent full-turn enumeration of the lone king's escapes. A move is
+// safe if at least one mandatory fresh Duck placement leaves the opponent
+// with a move and without an immediate king capture.
+int EnumeratedEscapes(const duck_chess_rules_internal::DuckPosition& root, uint8_t duck, uint8_t king) {
+    using namespace duck_chess_rules_internal;
+    uint64_t moves = GenerateDestinations(root, duck, king);
+    int count = 0;
+    while (moves) {
+        const auto to = static_cast<uint8_t>(__builtin_ctzll(moves));
+        moves &= moves - 1U;
+        ParsedUciMove move;
+        move.fromSquare = king;
+        move.toSquare = to;
+        DuckPosition after = root;
+        MoveCapture capture;
+        Check(ApplyMove(after, duck, move, capture), "enumerated king step applies");
+        if (LowerPiece(capture.piece) == 'k') { ++count; continue; }
+        bool safe = false;
+        for (uint8_t next = 0; next < 64 && !safe; ++next) {
+            if (next == duck || after.board[next] != '\0') continue;
+            bool opponentMove = false, kingCapture = false;
+            for (uint8_t from = 0; from < 64; ++from) {
+                const uint64_t destinations = GenerateDestinations(after, next, from);
+                opponentMove |= destinations != 0;
+                kingCapture |= (destinations & (1ULL << to)) != 0;
+            }
+            safe = opponentMove && !kingCapture;
+        }
+        if (safe) ++count;
+    }
+    return count;
+}
+
+void TestLoneKingGeometry() {
+    using namespace duck_chess_rules_internal;
+    struct Fixture { const char* fen; const char* king; };
+    const Fixture fixtures[]{
+        {"7k/8/8/8/8/8/4Q3/K7 b - - 0 1", "h8"},
+        {"7K/8/8/8/8/8/4q3/k7 w - - 0 1", "h8"},
+        {"7k/8/8/8/8/8/4R3/K7 b - - 0 1", "h8"},
+        {"7K/8/8/8/8/8/4r3/k7 w - - 0 1", "h8"},
+        {"7k/8/8/8/8/2K5/3RR3/8 b - - 0 1", "h8"},
+        {"8/3rr3/2k5/8/8/8/8/K7 w - - 0 1", "a1"},
+        {"7k/8/8/8/8/2K5/2BRR3/8 b - - 0 1", "h8"},
+        {"8/2brr3/2k5/8/8/8/8/K7 w - - 0 1", "a1"},
+        {"8/8/8/8/8/2k5/1R6/KR6 b - - 0 1", "c3"},
+        {"kr6/1r6/2K5/8/8/8/8/8 w - - 0 1", "c6"},
+    };
+    for (const auto& fixture : fixtures) {
+        DuckPosition root;
+        Check(ParseDuckPosition(fixture.fen, root), "bare king fixture parses");
+        const auto king = Square(fixture.king);
+        for (uint8_t duck = 0; duck < 64; ++duck) {
+            if (!IsValidDuck(root, duck)) continue;
+            const int actual = duck_chess_search_internal::CountSafeLoneKingEscapes(root, duck);
+            Check(actual >= 0 && actual == EnumeratedEscapes(root, duck, king),
+                  "cached escape geometry matches all legal complete turns");
+        }
+    }
+}
+
+void TestEndgameRepeatPreference(DuckChessAnalysisWorkspace& workspace) {
+    const char* fen = "7k/8/8/8/8/8/4Q3/K7 w - - 0 1";
+    const uint8_t duck = Square("d4");
+    DuckChessSearchConfig config;
+    config.workspace = &workspace;
+    config.maxDepth = 1;
+    config.maxNodes = 100000U;
+    DuckChessSearchStats stats;
+    DuckChessTurn original, preferred, fresh;
+    Check(FindBestDuckChessTurn(fen, duck, config, original, stats) && stats.completedDepth == 1,
+          "endgame reference completes");
+    ParsedUciMove move;
+    Check(TryParseUciMove(original.chessMove.CStr(), move), "reference move parses");
+    config.duckRepeatedFrom = move.fromSquare;
+    config.duckRepeatedTo = move.toSquare;
+    Check(FindBestDuckChessTurn(fen, duck, config, preferred, stats) && stats.completedDepth == 1 &&
+          preferred.score <= original.score && preferred.score >= original.score - 100,
+          "repeat preference keeps a bounded raw score");
+    config.duckRepeatedFrom = config.duckRepeatedTo = 64;
+    Check(FindBestDuckChessTurn(fen, duck, config, fresh, stats) && fresh.score == original.score &&
+          fresh.chessMove.View() == original.chessMove.View() && fresh.duckDestination == original.duckDestination,
+          "omitting history restores deterministic baseline");
+    Check(FindBestDuckChessTurn(INITIAL_FEN, duck, config, original, stats), "ordinary reference completes");
+    Check(TryParseUciMove(original.chessMove.CStr(), move), "ordinary move parses");
+    config.duckRepeatedFrom = move.fromSquare;
+    config.duckRepeatedTo = move.toSquare;
+    Check(FindBestDuckChessTurn(INITIAL_FEN, duck, config, preferred, stats) &&
+          preferred.score == original.score && preferred.chessMove.View() == original.chessMove.View() &&
+          preferred.duckDestination == original.duckDestination, "history leaves non-endgame roots unchanged");
+    const char* captureFen = "4k3/8/8/8/8/8/4Q3/4K3 w - - 0 1";
+    Check(TryParseUciMove("e2e8", move), "capture parses");
+    config.duckRepeatedFrom = move.fromSquare;
+    config.duckRepeatedTo = move.toSquare;
+    Check(FindBestDuckChessTurn(captureFen, duck, config, preferred, stats) && preferred.capturedKing &&
+          preferred.score == duck_chess_search_internal::WIN, "history cannot demote a king capture");
+}
 } // namespace
 int main() {
     DuckChessAnalysisWorkspace workspace;
@@ -279,6 +377,8 @@ int main() {
     TestPreferredCompoundCoverage();
     TestEvaluationAcrossDuckPlacements(workspace);
     TestTerminalAndFowled(workspace);
+    TestLoneKingGeometry();
+    TestEndgameRepeatPreference(workspace);
     std::puts("continuous Duck production search passed");
     return 0;
 }

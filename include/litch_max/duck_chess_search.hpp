@@ -22,6 +22,9 @@ struct DuckChessSearchConfig {
     // Zero retains the direct helper's shallow low-level / two-turn high-level
     // policy. Engine calls supply the selected bounded depth profile.
     uint8_t maxDepth = 0U;
+    // Most recent move from this piece position, or 64 when unavailable.
+    uint8_t duckRepeatedFrom = 64U;
+    uint8_t duckRepeatedTo = 64U;
 };
 
 struct DuckChessSearchStats {

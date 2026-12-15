@@ -91,21 +91,130 @@ struct SideAnalysis {
 struct Pieces {
     uint64_t occupied[2]{};
     int32_t whiteMaterial = 0;
+    uint8_t king[2]{64U, 64U};
+    uint8_t loneSide = 2U;
+    // Each potential king step has either no required interposition (64),
+    // one required square, or no possible interposition (65).
+    uint8_t escapeTo[8]{};
+    uint8_t shield[8]{};
+    uint8_t escapeCount = 0U;
 };
+
+constexpr uint8_t ANY_SHIELD = 64U;
+constexpr uint8_t NO_SHIELD = 65U;
+constexpr uint8_t MULTIPLE_SHIELDS = 66U;
+
+int Distance(uint8_t a, uint8_t b) {
+    const int r = static_cast<int>(a / 8U) - static_cast<int>(b / 8U);
+    const int f = static_cast<int>(a % 8U) - static_cast<int>(b % 8U);
+    return std::max(r < 0 ? -r : r, f < 0 ? -f : f);
+}
+
+// Compute the Duck square needed to protect a king after a hypothetical
+// step. The old Duck must move, the king's origin is vacated, and a captured
+// attacker is removed. Distinct attack rays cannot share a blocking square.
+uint8_t RequiredShield(const DuckPosition& p, uint8_t from, uint8_t to, bool white) {
+    const int row = to / 8U, col = to % 8U;
+    const auto at = [&](int r, int f) -> char {
+        if (r < 0 || r >= 8 || f < 0 || f >= 8) return '\0';
+        const int s = r * 8 + f;
+        return s == from ? '\0' : p.board[s];
+    };
+    // Called only for Q/R/RR/RRB plus king against a lone king.
+    uint8_t required = ANY_SHIELD;
+    for (int dr = -1; dr <= 1; ++dr) for (int df = -1; df <= 1; ++df) {
+        if (dr == 0 && df == 0) continue;
+        int r = row + dr, f = col + df, between = 0;
+        uint8_t sole = 64U;
+        while (r >= 0 && r < 8 && f >= 0 && f < 8) {
+            const char piece = at(r, f);
+            if (piece != '\0') {
+                const char lower = LowerPiece(piece);
+                const bool enemy = duck_chess_rules_internal::IsWhitePiece(piece) != white;
+                const bool attacks = enemy && (lower == 'q' ||
+                    (lower == 'r' && (dr == 0 || df == 0)) ||
+                    (lower == 'b' && dr != 0 && df != 0) || (lower == 'k' && between == 0));
+                if (attacks) {
+                    if (between == 0 || required != ANY_SHIELD) return NO_SHIELD;
+                    // 66 means multiple interposition choices, and also marks
+                    // an existing ray for the distinct-ray check below.
+                    required = between == 1 ? sole : MULTIPLE_SHIELDS;
+                }
+                break;
+            }
+            sole = static_cast<uint8_t>(r * 8 + f);
+            ++between; r += dr; f += df;
+        }
+    }
+    return required;
+}
 
 Pieces PreparePieces(const DuckPosition& position) {
     Pieces pieces;
+    unsigned counts[2]{}, rooks[2]{}, queens[2]{}, bishops[2]{};
     uint64_t square = 1;
-    for (const char piece : position.board) {
+    for (unsigned index = 0; index < 64; ++index) {
+        const char piece = position.board[index];
         if (piece != '\0') {
             const bool white = duck_chess_rules_internal::IsWhitePiece(piece);
+            const unsigned side = white ? 0U : 1U;
+            ++counts[side];
+            switch (LowerPiece(piece)) {
+                case 'k': pieces.king[side] = static_cast<uint8_t>(index); break;
+                case 'r': ++rooks[side]; break;
+                case 'q': ++queens[side]; break;
+                case 'b': ++bishops[side]; break;
+                default: break;
+            }
             pieces.occupied[white ? 0 : 1] |= square;
             const int32_t worth = PieceValue(piece);
             pieces.whiteMaterial += white ? worth : -worth;
         }
         square <<= 1U;
     }
+    for (unsigned side = 0; side < 2; ++side) {
+        const unsigned enemy = 1U - side;
+        const bool supported = (counts[enemy] == 2 && (rooks[enemy] == 1 || queens[enemy] == 1)) ||
+            (counts[enemy] == 3 && rooks[enemy] == 2) ||
+            (counts[enemy] == 4 && rooks[enemy] == 2 && bishops[enemy] == 1);
+        if (counts[side] != 1 || pieces.king[side] >= 64 || pieces.king[enemy] >= 64 || !supported) continue;
+        pieces.loneSide = static_cast<uint8_t>(side);
+        const uint8_t from = pieces.king[side];
+        const int row = from / 8, col = from % 8;
+        for (int dr = -1; dr <= 1; ++dr) for (int df = -1; df <= 1; ++df) {
+            const int r = row + dr, f = col + df;
+            if ((dr == 0 && df == 0) || r < 0 || r >= 8 || f < 0 || f >= 8) continue;
+            const auto to = static_cast<uint8_t>(r * 8 + f);
+            const uint8_t shield = position.board[to] == (side == 0 ? 'k' : 'K')
+                ? ANY_SHIELD : RequiredShield(position, from, to, side == 0);
+            if (shield == NO_SHIELD) continue;
+            pieces.escapeTo[pieces.escapeCount] = to;
+            pieces.shield[pieces.escapeCount++] = shield;
+        }
+    }
     return pieces;
+}
+
+// The precomputed steps are independent of Duck placement. A sole blocking
+// square is unavailable when it is the old Duck square.
+int EscapeCount(const Pieces& pieces, uint8_t duck) {
+    int escapes = 0;
+    for (unsigned i = 0; i < pieces.escapeCount; ++i) {
+        if (pieces.escapeTo[i] != duck && pieces.shield[i] != duck) ++escapes;
+    }
+    return escapes;
+}
+
+int EndgamePressure(const Pieces& pieces, uint8_t duck) {
+    const unsigned side = pieces.loneSide;
+    const uint8_t king = pieces.king[side];
+    const int row = king / 8, col = king % 8;
+    const int edge = std::min(std::min(row, 7 - row), std::min(col, 7 - col));
+    const int corner = std::min(row, 7 - row) + std::min(col, 7 - col);
+    const int approach = Distance(king, pieces.king[1U - side]);
+    const int escapes = EscapeCount(pieces, duck);
+    return 140 * (3 - edge) + 40 * (6 - corner) + 90 * (8 - escapes) +
+        45 * (7 - approach) - (approach == 1 ? 600 : 0);
 }
 
 SideAnalysis Analyze(const DuckPosition& position, uint8_t duck, const Pieces& pieces) {
@@ -136,12 +245,39 @@ int32_t Evaluate(const DuckPosition& position, uint8_t duck, const Pieces& piece
     auto opposite = position;
     opposite.sideToMove = position.sideToMove == SideToMove::White ? SideToMove::Black : SideToMove::White;
     const auto other = Analyze(opposite, duck, pieces);
+    // At a lone king's turn, each legal step has been checked against every
+    // possible fresh Duck square. No safe step means an immediate king
+    // capture on the opponent's next turn. No-move wins were handled above.
+    if (pieces.loneSide < 2U && static_cast<unsigned>(position.sideToMove) == pieces.loneSide &&
+        EscapeCount(pieces, duck) == 0) return -WIN + 1;
     const int32_t material = position.sideToMove == SideToMove::White ? pieces.whiteMaterial : -pieces.whiteMaterial;
-    return material * 10 + current.moves * 3 - other.moves * 4 +
-        current.bestCapture - other.bestCapture * 2 - (other.kingCapture ? 10000 : 0);
+    int32_t score = material * 10 + current.moves * 3 - other.moves * 4 +
+        current.bestCapture - other.bestCapture * 2 - (other.kingCapture ? (pieces.loneSide < 2U ? 180 : 10000) : 0);
+    if (pieces.loneSide < 2U) {
+        score += (static_cast<unsigned>(position.sideToMove) == pieces.loneSide ? -1 : 1) * EndgamePressure(pieces, duck);
+    }
+    return score;
+}
+
+// Keep terminal and proved next-capture scores outside the preference band.
+constexpr int32_t REPEAT_COST = 100;
+int32_t RepeatValue(int32_t raw) {
+    if (raw <= -WIN + 1 || raw >= WIN - 1) return raw;
+    return std::max(-WIN + 2, raw - REPEAT_COST);
+}
+// Greatest raw score whose adjusted value is <= the root alpha. The
+// infinity sentinels and the two proof scores remain unchanged.
+int32_t RepeatRawUpper(int32_t alpha) {
+    if (alpha <= -WIN + 1 || alpha >= WIN - 1) return alpha;
+    return std::min(WIN - 2, alpha + REPEAT_COST);
 }
 
 } // namespace
+
+int CountSafeLoneKingEscapes(const DuckPosition& position, uint8_t duck) {
+    const Pieces pieces = PreparePieces(position);
+    return pieces.loneSide < 2U ? EscapeCount(pieces, duck) : -1;
+}
 
 RootStatus InspectRoot(const DuckPosition& position, uint8_t duck,
                        const DuckChessSearchConfig& config, DuckChessTurn& outTurn,
@@ -294,8 +430,21 @@ bool SearchState::Run(const DuckPosition& root, uint8_t duck,
     bool havePublished = false;
     CompoundMove previous{};
     Pieces leafPieces;
+    bool repeatEnabled = false;
+    if (config.duckRepeatedFrom < 64U && config.duckRepeatedTo < 64U) {
+        const Pieces rootPieces = PreparePieces(root);
+        const unsigned side = static_cast<unsigned>(root.sideToMove);
+        repeatEnabled = rootPieces.loneSide == 1U - side &&
+            (side == 0 ? rootPieces.whiteMaterial : -rootPieces.whiteMaterial) > 0;
+    }
+    const auto repeated = [&](const CompoundMove& move) {
+        return repeatEnabled && move.from == config.duckRepeatedFrom && move.to == config.duckRepeatedTo &&
+            move.from < 64U && LowerPiece(root.board[move.from]) != 'p' &&
+            root.board[move.to] == '\0' && move.promotion == '\0' && !move.capturedKing;
+    };
     for (uint8_t depth = 1U; depth <= depthLimit; ++depth) {
         uint8_t ply = 0U;
+        int32_t rootRaw = -INFINITY_SCORE;
         BeginFrame(0U, root, duck, depth, -INFINITY_SCORE, INFINITY_SCORE, previous);
         while (true) {
             if (Stopped()) return havePublished;
@@ -307,8 +456,10 @@ bool SearchState::Run(const DuckPosition& root, uint8_t duck,
                     frame.Accept(WIN, TieKey(config.rngSeed, frame.candidate), ply == 0U && depth == 1U);
                     continue;
                 }
+                const int32_t upper = ply == 0U && repeated(frame.candidate)
+                    ? RepeatRawUpper(frame.alpha) : frame.alpha;
                 BeginFrame(ply + 1U, frame.afterChess, frame.candidate.duck,
-                           frame.remaining - 1U, -frame.beta, -frame.alpha);
+                           frame.remaining - 1U, -frame.beta, -upper);
                 ++ply;
                 continue;
             }
@@ -330,15 +481,21 @@ bool SearchState::Run(const DuckPosition& root, uint8_t duck,
             Frame& parent = frames[--ply];
             // A fail-low bound is not an exact tie. Preserve the proven best;
             // seeded tie choice is sound only for fully evaluated depth1 leaves.
-            parent.Accept(-score, TieKey(config.rngSeed, parent.candidate), ply == 0U && depth == 1U);
+            const int32_t raw = -score;
+            const int32_t value = ply == 0U && repeated(parent.candidate) ? RepeatValue(raw) : raw;
+            const uint32_t tie = TieKey(config.rngSeed, parent.candidate);
+            const bool rootReplace = ply == 0U && (!parent.haveBest || value > parent.score ||
+                (depth == 1U && value == parent.score && tie < parent.bestTie));
+            if (rootReplace) rootRaw = raw;
+            parent.Accept(value, tie, ply == 0U && depth == 1U);
         }
         const Frame& complete = frames[0];
         if (!complete.haveBest) { stats->completed = true; return false; }
-        if (!FormatTurn(complete.best, complete.score, outTurn)) return havePublished;
+        if (!FormatTurn(complete.best, rootRaw, outTurn)) return havePublished;
         previous = complete.best;
         stats->completedDepth = depth;
         config.progressObserver.Publish(stats->nodesVisited);
-        Publish(config, complete.best, depth, complete.score, root.sideToMove, stats->nodesVisited);
+        Publish(config, complete.best, depth, rootRaw, root.sideToMove, stats->nodesVisited);
         havePublished = true;
         if (complete.score == WIN || complete.score == -WIN) { stats->completed = true; return true; }
     }
