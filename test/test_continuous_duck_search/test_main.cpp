@@ -330,6 +330,53 @@ void TestLoneKingGeometry() {
     }
 }
 
+// Reconstruct the depth-one leaf for the Q versus K switch fixture from
+// legal destinations and exhaustive king escapes, independently of search.
+int QueenFixtureLeaf(const duck_chess_rules_internal::DuckPosition& p, uint8_t duck) {
+    using namespace duck_chess_rules_internal;
+    uint8_t kings[2]{64, 64};
+    int material = 0;
+    for (uint8_t s = 0; s < 64; ++s) {
+        if (p.board[s] == 'K') kings[0] = s;
+        if (p.board[s] == 'k') kings[1] = s;
+        if (p.board[s] == 'Q') material += 900;
+        if (p.board[s] == 'q') material -= 900;
+    }
+    Check(kings[0] < 64 && kings[1] < 64, "queen fixture retains both kings");
+    const unsigned side = static_cast<unsigned>(p.sideToMove);
+    auto analyze = [&](DuckPosition pos, int& moves, int& capture, bool& kingCapture) {
+        for (uint8_t from = 0; from < 64; ++from) {
+            uint64_t dest = GenerateDestinations(pos, duck, from);
+            moves += __builtin_popcountll(dest);
+            while (dest) {
+                const auto to = static_cast<uint8_t>(__builtin_ctzll(dest));
+                dest &= dest - 1U;
+                if (to == kings[1U - static_cast<unsigned>(pos.sideToMove)]) kingCapture = true;
+                if (LowerPiece(pos.board[to]) == 'q') capture = 900;
+            }
+        }
+    };
+    int currentMoves = 0, currentCapture = 0, otherMoves = 0, otherCapture = 0;
+    bool currentKing = false, otherKing = false;
+    analyze(p, currentMoves, currentCapture, currentKing);
+    if (!currentMoves || currentKing) return duck_chess_search_internal::WIN;
+    const int escapes = EnumeratedEscapes(p, duck, kings[side]);
+    if (!escapes) return -duck_chess_search_internal::WIN + 1;
+    auto other = p;
+    other.sideToMove = side == 0 ? SideToMove::Black : SideToMove::White;
+    analyze(other, otherMoves, otherCapture, otherKing);
+    const uint8_t king = kings[side];
+    const int row = king / 8, col = king % 8;
+    const int edge = std::min(std::min(row, 7-row), std::min(col, 7-col));
+    const int corner = std::min(row, 7-row) + std::min(col, 7-col);
+    const int dr = row - kings[1U-side] / 8, df = col - kings[1U-side] % 8;
+    const int distance = std::max(dr < 0 ? -dr : dr, df < 0 ? -df : df);
+    const int pressure = 140*(3-edge) + 40*(6-corner) + 90*(8-escapes) +
+                         45*(7-distance) - (distance == 1 ? 600 : 0);
+    return (side == 0 ? material : -material)*10 + currentMoves*3 - otherMoves*4 +
+        currentCapture - otherCapture*2 - (otherKing ? 180 : 0) - pressure;
+}
+
 void TestEndgameRepeatPreference(DuckChessAnalysisWorkspace& workspace) {
     const char* fen = "7k/8/8/8/8/8/4Q3/K7 w - - 0 1";
     const uint8_t duck = Square("d4");
@@ -365,6 +412,30 @@ void TestEndgameRepeatPreference(DuckChessAnalysisWorkspace& workspace) {
     config.duckRepeatedTo = move.toSquare;
     Check(FindBestDuckChessTurn(captureFen, duck, config, preferred, stats) && preferred.capturedKing &&
           preferred.score == duck_chess_search_internal::WIN, "history cannot demote a king capture");
+
+    using namespace duck_chess_rules_internal;
+    const char* switchFen = "7k/8/8/8/8/8/4Q3/K7 w - - 0 1";
+    const uint8_t switchDuck = Square("a8");
+    config.duckRepeatedFrom = config.duckRepeatedTo = 64;
+    Check(FindBestDuckChessTurn(switchFen, switchDuck, config, original, stats) &&
+          TryParseUciMove(original.chessMove.CStr(), move), "switch reference completes");
+    config.duckRepeatedFrom = move.fromSquare;
+    config.duckRepeatedTo = move.toSquare;
+    Check(FindBestDuckChessTurn(switchFen, switchDuck, config, preferred, stats), "switch search completes");
+    ParsedUciMove selected;
+    Check(TryParseUciMove(preferred.chessMove.CStr(), selected) &&
+          (selected.fromSquare != move.fromSquare || selected.toSquare != move.toSquare),
+          "history changes the selected chess move");
+    DuckPosition after;
+    MoveCapture capture;
+    Check(ParseDuckPosition(switchFen, after) && ApplyMove(after, switchDuck, selected, capture),
+          "selected move applies");
+    const int rawLeaf = -QueenFixtureLeaf(after, preferred.duckDestination);
+    std::printf("switch %s@%u %d -> %s@%u %d raw=%d\n", original.chessMove.CStr(), original.duckDestination,
+                original.score, preferred.chessMove.CStr(), preferred.duckDestination, preferred.score, rawLeaf);
+    Check(preferred.score <= original.score && preferred.score >= original.score - 100 &&
+          preferred.score == rawLeaf,
+          "published score is the raw selected leaf score");
 }
 } // namespace
 int main() {
