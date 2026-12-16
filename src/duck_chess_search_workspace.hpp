@@ -23,6 +23,11 @@ struct CompoundMove {
 };
 
 enum class RootStatus : uint8_t { Ready, KingCapture, NoMoves, Canceled };
+// Returns -1 outside the supported bare-king endings. Used by geometry tests.
+int CountSafeLoneKingEscapes(const duck_chess_rules_internal::DuckPosition& position, uint8_t duck);
+struct RookConfinementMetrics { uint8_t escapes = 0U; uint8_t inwardEscapes = 0U; bool rookSafe = false; };
+bool InspectRookConfinement(const duck_chess_rules_internal::DuckPosition& position, uint8_t duck,
+                            RookConfinementMetrics& out);
 RootStatus InspectRoot(const duck_chess_rules_internal::DuckPosition& position,
                        uint8_t duck, const DuckChessSearchConfig& config,
                        DuckChessTurn& outTurn, DuckChessSearchStats& stats,

@@ -35,6 +35,17 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(test_duck_rook_rank_data tools/duck_rook/generate.cpp)
+    target_compile_features(test_duck_rook_rank_data PRIVATE cxx_std_17)
+    target_compile_definitions(test_duck_rook_rank_data PRIVATE DUCK_ROOK_VERIFY_PRODUCTION_HEADER=1)
+    add_test(NAME duck_rook_rank_data
+        COMMAND test_duck_rook_rank_data --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/duck_rook_rank_data.inc")
+
+    add_executable(test_duck_rook_policy tools/duck_rook/verify.cpp)
+    target_link_libraries(test_duck_rook_policy PRIVATE litch_max::litch_max)
+    add_test(NAME duck_rook_policy COMMAND test_duck_rook_policy)
+
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME nnue_network_embedding
