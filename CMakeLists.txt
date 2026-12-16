@@ -37,6 +37,7 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(test_duck_rook_rank_data tools/duck_rook/generate.cpp)
     target_compile_features(test_duck_rook_rank_data PRIVATE cxx_std_17)
+    target_compile_definitions(test_duck_rook_rank_data PRIVATE DUCK_ROOK_VERIFY_PRODUCTION_HEADER=1)
     add_test(NAME duck_rook_rank_data
         COMMAND test_duck_rook_rank_data --check
             "${CMAKE_CURRENT_SOURCE_DIR}/src/duck_rook_rank_data.inc")
