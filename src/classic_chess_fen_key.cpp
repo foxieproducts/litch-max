@@ -1,5 +1,7 @@
 #include "litch_max/classic_chess_search.hpp"
+#include "litch_max/classic_repetition_history.hpp"
 #include "classic_chess_fen.hpp"
+#include "classic_chess_repetition.hpp"
 #include "duck_chess_rules_internal.hpp"
 
 namespace litch_max::classic_chess::internal {
@@ -78,6 +80,55 @@ bool TryParseFen(const char* fen, mcumax_struct& outState) {
 } // namespace litch_max::classic_chess::internal
 
 namespace litch_max::classic_chess {
+bool TryRepetitionKey(const char* fen, uint64_t& out) noexcept {
+    mcumax_struct snapshot{};
+    mcumax_position position{};
+    if (!internal::TryParseFen(fen, snapshot) || !mcumax_position_import(&position, &snapshot)) return false;
+    out = internal::ComputeRepetitionIdentity(position).key;
+    return true;
+}
+
+bool RepetitionHistory::TryAddFen(const char* fen) noexcept {
+    uint64_t key = 0U;
+    if (!TryRepetitionKey(fen, key)) { Clear(); return false; }
+    return AddKey(key);
+}
+
+bool RepetitionHistory::AddKey(uint64_t key) noexcept {
+    if (m_size >= CAPACITY) { Clear(); return false; }
+    bool duplicate = false;
+    for (size_t i = 0U; i < m_size; ++i) duplicate |= m_keys[i] == key;
+    const unsigned bit = static_cast<unsigned>(key & 127U);
+    const uint64_t mask = UINT64_C(1) << (bit & 63U);
+    if (duplicate) m_duplicateFilter[bit >> 6U] |= mask;
+    m_singleFilter[bit >> 6U] |= mask;
+    m_keys[m_size++] = key;
+    return true;
+}
+
+uint64_t RepetitionHistory::Signature() const noexcept {
+    uint64_t value = UINT64_C(1469598103934665603);
+    for (size_t i = 0U; i < m_size; ++i) value = (value ^ m_keys[i]) * UINT64_C(1099511628211);
+    return value ^ static_cast<uint64_t>(m_size);
+}
+
+bool RepetitionHistory::HasOne(uint64_t key) const noexcept {
+    if (m_size == 0U) return false;
+    const unsigned bit = static_cast<unsigned>(key & 127U);
+    if ((m_singleFilter[bit >> 6U] & (UINT64_C(1) << (bit & 63U))) == 0U) return false;
+    for (size_t i = 0U; i < m_size; ++i) if (m_keys[i] == key) return true;
+    return false;
+}
+
+bool RepetitionHistory::HasTwo(uint64_t key) const noexcept {
+    if (m_size < 2U) return false;
+    const unsigned bit = static_cast<unsigned>(key & 127U);
+    if ((m_duplicateFilter[bit >> 6U] & (UINT64_C(1) << (bit & 63U))) == 0U) return false;
+    unsigned count = 0U;
+    for (size_t i = 0U; i < m_size; ++i) if (m_keys[i] == key && ++count == 2U) return true;
+    return false;
+}
+
 bool TryPositionKey(const char* fen, uint64_t& outKey) {
     mcumax_struct snapshot{};
     mcumax_position position{};

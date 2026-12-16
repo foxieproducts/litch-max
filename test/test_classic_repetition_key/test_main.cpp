@@ -4,6 +4,7 @@
 
 #include <mcu-max.h>
 #include "litch_max/classic_chess_search.hpp"
+#include "litch_max/classic_repetition_history.hpp"
 #include "litch_max/classic_game.hpp"
 #include "litch_max/fen_constants.hpp"
 #include "litch_max/initial_fen.hpp"
@@ -88,6 +89,43 @@ void CheckFenAdmission() {
         Check(std::memcmp(&loaded, &mcumax, sizeof(loaded)) == 0,
               "pure FEN key preserves a successfully loaded game");
     }
+}
+
+void CheckRepetitionHistoryApi() {
+    using litch_max::classic_chess::RepetitionHistory;
+    const char* a = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
+    const char* b = "4k3/8/8/8/8/8/8/4K3 b - - 0 1";
+    uint64_t aKey = 0U, bKey = 0U;
+    Check(litch_max::classic_chess::TryRepetitionKey(a, aKey) &&
+          litch_max::classic_chess::TryRepetitionKey(b, bKey) && aKey != bKey,
+          "repetition FEN keys include side to move");
+    auto position = Position(a);
+    Check(aKey == ComputeRepetitionIdentity(position).key &&
+          aKey != litch_max::classic_chess::PositionKey(position),
+          "history helper uses private incremental identity, not public FNV");
+    RepetitionHistory history;
+    Check(history.Size() == 0U && !history.HasOne(aKey) && !history.HasTwo(aKey), "history starts empty");
+    Check(history.AddKey(aKey) && history.HasOne(aKey) && !history.HasTwo(aKey), "single history occurrence");
+    const uint64_t firstSignature = history.Signature();
+    Check(history.AddKey(bKey) && history.AddKey(aKey) && history.HasTwo(aKey) &&
+          history.Signature() != firstSignature, "duplicate count and signature");
+    RepetitionHistory reordered;
+    Check(reordered.AddKey(aKey) && reordered.AddKey(aKey) && reordered.AddKey(bKey) &&
+          reordered.HasTwo(aKey) && reordered.Signature() != history.Signature(),
+          "signature binds key order");
+    history.Clear();
+    Check(history.Size() == 0U && !history.HasOne(aKey), "clear resets filter and exact keys");
+    for (size_t i = 0U; i < RepetitionHistory::CAPACITY; ++i)
+        Check(history.AddKey(aKey), "history accepts capacity");
+    Check(history.Size() == RepetitionHistory::CAPACITY && history.HasTwo(aKey), "full history remains exact");
+    Check(!history.AddKey(bKey) && history.Size() == 0U && !history.HasOne(aKey),
+          "overflow rejects and clears context");
+    Check(history.TryAddFen(a) && history.TryAddFen(b), "valid FENs append");
+    Check(!history.TryAddFen("malformed") && history.Size() == 0U,
+          "invalid FEN rejects and clears context");
+    uint64_t untouched = 456U;
+    Check(!litch_max::classic_chess::TryRepetitionKey("malformed", untouched) && untouched == 456U,
+          "invalid FEN never invents a key");
 }
 
 // Frozen pre-optimization public/book identity. This deliberately does not use
@@ -207,9 +245,12 @@ void CheckEquivalenceClasses() {
 }
 
 void CheckPath() {
-    auto position = Position("4k1n1/8/8/8/8/8/8/4K1N1 w - - 0 1");
+    constexpr const char* cycleFen = "4k1n1/8/8/8/8/8/8/4K1N1 w - - 0 1";
+    auto position = Position(cycleFen);
     litch_max::classic_chess::internal::RepetitionPath<32U> path;
     path.Reset(position);
+    litch_max::classic_chess::RepetitionHistory prefix;
+    Check(prefix.TryAddFen(cycleFen), "pre-root repetition key loads for combined-path check");
     const mcumax_position_move cycle[] = {{118U, 85U, 0U}, {6U, 37U, 0U},
                                          {85U, 118U, 0U}, {37U, 6U, 0U}};
     for (uint8_t ply = 0U; ply < 8U; ++ply) {
@@ -218,8 +259,12 @@ void CheckPath() {
         path.MadeChild(position, undo, ply);
         Check(path.Repeated(ply + 1U, 0U) == (ply == 7U),
               "path recognizes only the real third same-side occurrence");
+        if (ply == 3U)
+            Check(path.Repeated(ply + 1U, 0U, &prefix),
+                  "one prior occurrence plus one in-line return is the third occurrence");
     }
     Check(!path.Repeated(8U, 4U), "hypothetical subtree excludes earlier real prefix");
+    Check(!path.Repeated(8U, 4U, &prefix), "null subtree excludes immutable pre-root history");
     path.Reset(position);
     Check(!path.Repeated(0U, 0U), "new request resets repetition authority");
 }
@@ -275,6 +320,7 @@ void CheckNullPathAndSibling() {
 int main() {
     uint32_t seed = 20261027U;
     CheckFenAdmission();
+    CheckRepetitionHistoryApi();
     CheckEquivalenceClasses(); CheckPath(); CheckNullPathAndSibling();
     for (const char* fen : {"r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
              "4k3/P7/8/8/8/8/7p/4K3 w - - 0 1",

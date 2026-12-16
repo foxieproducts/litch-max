@@ -9,6 +9,7 @@
 namespace litch_max::classic_chess {
 namespace {
 constexpr unsigned DepthSlots = 32U;
+static_assert(DepthSlots >= 2U, "parallel root slots include depth 1 through MAX_PLY - 1");
 uint32_t Add(uint32_t a, uint32_t b) { return UINT32_MAX - a < b ? UINT32_MAX : a + b; }
 bool Overlaps(const void* a, size_t an, const void* b, size_t bn) {
     const auto x = reinterpret_cast<uintptr_t>(a), y = reinterpret_cast<uintptr_t>(b);
@@ -59,7 +60,7 @@ struct ParallelSearchWorkspace::Invocation {
         SearchConfig config{};
         detail::RootPartition partition{};
         SearchResult result{};
-        ThinkCandidate roots[DepthSlots]{};
+        ThinkCandidate roots[DepthSlots - 1U]{};
         std::atomic<unsigned> depth{0U};
         std::atomic<uint32_t> nodes{0U};
     } lane[2];
@@ -85,8 +86,8 @@ struct ParallelSearchWorkspace::Invocation {
                                         lane[1].depth.load(std::memory_order_acquire));
         while (publishedDepth < depth) {
             const unsigned d = ++publishedDepth;
-            const auto& a = lane[0].roots[d];
-            const auto& b = lane[1].roots[d];
+            const auto& a = lane[0].roots[d - 1U];
+            const auto& b = lane[1].roots[d - 1U];
             auto candidate = b.score > a.score ? b : a;
             candidate.completedNodes = Add(a.completedNodes, b.completedNodes);
             request.candidateObserver.RootCompleted(candidate);
@@ -127,7 +128,7 @@ struct ParallelSearchWorkspace::Invocation {
             self.request.candidateObserver.Publish(candidate);
         } else if (candidate.rootKind == ThinkRootKind::ClassicFull &&
                    candidate.completedDepth != 0U && candidate.completedDepth < DepthSlots) {
-            lane.roots[candidate.completedDepth] = candidate;
+            lane.roots[candidate.completedDepth - 1U] = candidate;
             lane.depth.store(candidate.completedDepth, std::memory_order_release);
             if (lane.index == 0U)
                 self.Flush();
@@ -274,8 +275,8 @@ SearchResult ParallelSearchWorkspace::Run(SearchWorkspace& primary, const mcumax
         std::min(invocation.lane[0].depth.load(), invocation.lane[1].depth.load());
     report.commonDepth = static_cast<uint8_t>(depth);
     if (depth) {
-        const auto& ar = invocation.lane[0].roots[depth];
-        const auto& br = invocation.lane[1].roots[depth];
+        const auto& ar = invocation.lane[0].roots[depth - 1U];
+        const auto& br = invocation.lane[1].roots[depth - 1U];
         report.selectedLane = br.score > ar.score ? 1U : 0U;
         const auto& selected = report.selectedLane ? br : ar;
         result.completedDepth = static_cast<uint8_t>(depth);

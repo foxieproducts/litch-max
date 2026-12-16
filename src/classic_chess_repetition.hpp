@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <mcu-max-position.h>
 
+#include "litch_max/classic_repetition_history.hpp"
+
 namespace litch_max::classic_chess::internal {
 
 // This transient search identity never replaces the public/book FNV key or
@@ -32,12 +34,15 @@ public:
         m_positions[ply + 1U] = ComputeRepetitionIdentity(child);
     }
     uint64_t Key(const uint8_t ply) const { return m_positions[ply].key; }
-    bool Repeated(const uint8_t ply, const uint8_t first) const {
-        uint8_t count = 0U;
+    bool Repeated(const uint8_t ply, const uint8_t first,
+                  const RepetitionHistory* history = nullptr) const {
+        uint8_t pathCount = 0U;
         for (int previous = static_cast<int>(ply) - 2; previous >= first; previous -= 2) {
-            if (m_positions[previous].key == m_positions[ply].key && ++count == 2U) return true;
+            if (m_positions[previous].key == m_positions[ply].key && ++pathCount == 2U) return true;
         }
-        return false;
+        if (pathCount >= 2U || first != 0U || history == nullptr || history->Size() == 0U) return pathCount >= 2U;
+        return pathCount == 0U ? history->HasTwo(m_positions[ply].key)
+                               : history->HasOne(m_positions[ply].key);
     }
 private:
     std::array<RepetitionIdentity, Capacity> m_positions{};

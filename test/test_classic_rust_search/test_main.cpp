@@ -1,5 +1,6 @@
 #include "litch_max/classic_chess_kpk.hpp"
 #include "litch_max/classic_chess_search.hpp"
+#include "litch_max/classic_repetition_history.hpp"
 #include "litch_max/initial_fen.hpp"
 #include "../../src/classic_chess_fen.hpp"
 #include "../../src/classic_chess_repetition.hpp"
@@ -250,9 +251,8 @@ void CheckRulesAndPriority(SearchWorkspace& work) {
 }
 
 void CheckHistory(SearchWorkspace& work) {
-    // SearchConfig starts at the current board. The firmware separately
-    // adjudicates threefold against game history before requesting a move.
-    const auto root = Position("4k1n1/8/8/8/8/8/8/4K1N1 w - - 0 1");
+    constexpr const char* cycleFen = "4k1n1/8/8/8/8/8/8/4K1N1 w - - 0 1";
+    const auto root = Position(cycleFen);
     auto board = root;
     internal::RepetitionPath<16> path;
     path.Reset(board);
@@ -271,6 +271,37 @@ void CheckHistory(SearchWorkspace& work) {
     for (auto i = undo.size(); i > 0; --i) mcumax_position_unmake(&board, &undo[i - 1]);
     Check(std::memcmp(&root, &board, sizeof(root)) == 0, "null and every real move unwind");
     auto config = Config(8);
+    RepetitionHistory prefix;
+    Check(prefix.TryAddFen(cycleFen), "Rust pre-root history accepts exact position key");
+    config.repetitionHistory = &prefix;
+    auto combined = Position(cycleFen);
+    internal::RepetitionPath<16> combinedPath;
+    combinedPath.Reset(combined);
+    for (uint8_t ply = 0; ply < 4; ++ply) {
+        mcumax_position_undo edge{};
+        Check(mcumax_position_make(&combined, cycle[ply], &edge), "single cycle reaches prior root");
+        combinedPath.MadeChild(combined, edge, ply);
+    }
+    Check(combinedPath.Repeated(4, 0, &prefix) && !combinedPath.Repeated(4, 1, &prefix),
+          "Rust repetition combines history at real root and excludes hypothetical null prefix");
+    const auto twofoldRoot = Run(work, root, config);
+    Check(!twofoldRoot.terminal && twofoldRoot.available,
+          "one historical occurrence alone is not adjudicated as a draw");
+    Check(prefix.Size() == 1U, "single historical occurrence remains a twofold position");
+    Check(prefix.TryAddFen(cycleFen), "second historical root occurrence appends");
+    const auto thirdRoot = Run(work, root, config);
+    Check(thirdRoot.terminal && thirdRoot.score == 0 && !thirdRoot.available,
+          "Rust recognizes the third occurrence at root");
+    constexpr const char* mateFen = "7k/6Q1/6K1/8/8/8/8/8 b - - 0 1";
+    RepetitionHistory mateHistory;
+    Check(mateHistory.TryAddFen(mateFen) && mateHistory.TryAddFen(mateFen),
+          "Rust mate fixture has valid repetition identities");
+    config.repetitionHistory = &mateHistory;
+    const auto mateRoot = Run(work, Position(mateFen), config);
+    Check(mateRoot.terminal && mateRoot.score < 0,
+          "Rust checkmate takes priority over a third-occurrence draw");
+    config.repetitionHistory = nullptr;
+    config = Config(8);
     const auto cached = Run(work, root, config);
     Check(cached.cacheOrderHits > 0 && cached.reversibleBoundRefusals > 0 && cached.cacheCutoffs == 0,
           "reversible nonzero-clock paths retain ordering while refusing history-dependent cutoffs");

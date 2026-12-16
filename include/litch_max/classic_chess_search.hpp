@@ -6,6 +6,7 @@
 #include <mcu-max-position.h>
 
 #include "litch_max/classic_chess_evaluation.hpp"
+#include "litch_max/classic_repetition_history.hpp"
 #include "litch_max/types.hpp"
 
 namespace litch_max {
@@ -74,6 +75,8 @@ struct SearchConfig {
     // The Rust port can verify immediate mating threats near the root and
     // search the defender's legal replies two plies deeper.
     bool mateThreatExtension = false;
+    // Optional immutable positions before root, oldest to newest.
+    const RepetitionHistory* repetitionHistory = nullptr;
 #if defined(LITCH_MAX_MOBILE_RECURSION) && LITCH_MAX_MOBILE_RECURSION
 #if defined(ESP_PLATFORM) || defined(ARDUINO) || defined(__XTENSA__)
 #error "The extended Classic recursion profile requires a mobile or native worker stack"
