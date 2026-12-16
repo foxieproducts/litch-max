@@ -1,5 +1,6 @@
 #include "litch_max/classic_chess_search.hpp"
 #include "classic_chess_endgame_evaluation.hpp"
+#include "classic_chess_repetition.hpp"
 #include <limits>
 #include <new>
 #include <type_traits>
@@ -17,7 +18,12 @@ char PromotionChar(const uint8_t piece) {
 }
 
 int SeedLeaf(mcumax_position& child, const internal::EvaluationState& evaluation,
-             const bool conversion, const bool fiftyMoveDraw) {
+             const bool conversion, const bool fiftyMoveDraw, const bool repetitionDraw) {
+    if (repetitionDraw) {
+        if (!mcumax_position_any_legal(&child) && mcumax_position_is_check(&child, child.side))
+            return -internal::MATE_SCORE + 1;
+        return 0;
+    }
     if (!conversion) return evaluation.Evaluate(child);
     int score = 0;
     const bool major = internal::TryMajorPieceConversion(child, evaluation, score);
@@ -32,8 +38,17 @@ int SeedLeaf(mcumax_position& child, const internal::EvaluationState& evaluation
 
 bool RankImmediate(mcumax_position& root, ThinkCandidate& out, const EvaluationBackend backend,
                    internal::EvaluationState* evaluation, bool conversion = false,
-                   uint16_t reversibleHalfmoves = KPK_HALFMOVE_UNKNOWN) {
+                   uint16_t reversibleHalfmoves = KPK_HALFMOVE_UNKNOWN,
+                   const RepetitionHistory* repetitionHistory = nullptr) {
     out = ThinkCandidate{};
+    const bool checkHistory = repetitionHistory != nullptr && repetitionHistory->Size() >= 2U;
+    const auto rootIdentity = checkHistory ? internal::ComputeRepetitionIdentity(root)
+                                           : internal::RepetitionIdentity{};
+    if (checkHistory && repetitionHistory->HasTwo(rootIdentity.key)) {
+        // A checkmate has priority over repetition; neither a terminal nor a
+        // drawn live root should receive a fabricated seed move.
+        return false;
+    }
     if (evaluation != nullptr) evaluation->Reset(root, backend);
     conversion = conversion && backend == EvaluationBackend::Nnue && evaluation != nullptr;
     const bool knownClock = reversibleHalfmoves != KPK_HALFMOVE_UNKNOWN;
@@ -49,13 +64,18 @@ bool RankImmediate(mcumax_position& root, ThinkCandidate& out, const EvaluationB
             root.board[move.to] == 0U;
         mcumax_position_undo undo{};
         if (!mcumax_position_make_generated(&root, move, &undo)) continue;
+        const bool repetitionDraw = checkHistory && repetitionHistory->HasTwo(
+            internal::AdvanceRepetitionIdentity(rootIdentity, root, undo).key);
         int score;
         if (evaluation != nullptr) {
             evaluation->MadeChild(root, undo);
-            score = -SeedLeaf(root, *evaluation, conversion, fiftyMoveDraw);
+            score = -SeedLeaf(root, *evaluation, conversion, fiftyMoveDraw, repetitionDraw);
             evaluation->UnmakingChild(root, undo);
         } else {
-            score = -Evaluate(root);
+            score = repetitionDraw
+                ? ((!mcumax_position_any_legal(&root) && mcumax_position_is_check(&root, root.side))
+                    ? internal::MATE_SCORE - 1 : 0)
+                : -Evaluate(root);
         }
         mcumax_position_unmake(&root, &undo);
         if (out.IsAvailable() && score <= bestScore) continue;
@@ -108,7 +128,8 @@ bool SearchWorkspace::FindImmediateCandidate(const mcumax_position& position, Th
     auto* evaluation = ::new (m_storage) internal::EvaluationState;
     auto root = position;
     return RankImmediate(root, out, config.evaluationBackend, evaluation,
-                         config.majorPieceConversion, config.reversibleHalfmoves);
+                         config.majorPieceConversion, config.reversibleHalfmoves,
+                         config.repetitionHistory);
 }
 
 } // namespace litch_max::classic_chess

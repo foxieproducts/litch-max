@@ -127,6 +127,10 @@ private:
         if (!stopped && config.shouldStop != nullptr) stopped = config.shouldStop(config.stopContext);
         return stopped;
     }
+    bool HistoryRelevant(uint8_t ply) const {
+        return config.repetitionHistory != nullptr && config.repetitionHistory->Size() != 0U &&
+            clocks[ply] >= ply;
+    }
     bool Visit() {
         if (stopped || (config.maxNodes && result.nodes >= config.maxNodes &&
             (result.completedDepth || result.nodes >= config.firstRootNodeReserve))) {
@@ -174,7 +178,8 @@ private:
         return internal::EvaluateEndgame(position, clocks[ply], evaluation);
     }
     bool Terminal(uint8_t ply, bool checked, int& value, bool stackLimit = false) {
-        const bool draw = repetition.Repeated(ply, nullRoot) || internal::DeadMaterial(position) ||
+        const auto* history = nullRoot != 0U || clocks[ply] < ply ? nullptr : config.repetitionHistory;
+        const bool draw = repetition.Repeated(ply, nullRoot, history) || internal::DeadMaterial(position) ||
             (clocks[ply] != UINT16_MAX && clocks[ply] >= 100U);
         if (!draw && ply + 1U < PLY_LIMIT && !stackLimit) return false;
         // A checkmating move has priority over the clock. At the stack limit
@@ -198,7 +203,7 @@ private:
     }
     void Store(uint64_t key, int depth, int score, int alpha, int beta, uint16_t best, int eval, uint8_t ply) {
         if (nullRoot || config.cacheMode == CacheMode::Disabled || stopped) return;
-        Bound bound = score <= alpha ? Bound::Upper : score >= beta ? Bound::Lower : Bound::Exact;
+        const Bound bound = score <= alpha ? Bound::Upper : score >= beta ? Bound::Lower : Bound::Exact;
         table.Store(key, bound, depth, ScoreToTt(score, ply), score > alpha ? best : 0U, eval);
     }
     bool Generate(mcumax_position_iterator& iterator, bool tactical, Move& move) {
@@ -385,7 +390,7 @@ int Search::AlphaBeta(int depth, int alpha, int beta, uint8_t ply, uint8_t nullD
         if (config.cacheMode == CacheMode::Bounds && !pv && hit.depth >= depth) {
             // A legal reversible path can introduce a draw even with identical
             // piece placement. Only a zeroing move erases that earlier history.
-            if (clocks[ply] == 0U) {
+            if (!HistoryRelevant(ply) && clocks[ply] == 0U) {
                 const int score = ScoreFromTt(hit.score, ply);
                 if (CanUseBound(hit.bound, score, alpha, beta)) {
                     ++result.cacheCutoffs;

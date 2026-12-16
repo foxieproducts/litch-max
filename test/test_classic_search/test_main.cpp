@@ -10,10 +10,12 @@
 #include <mcu-max-position.h>
 
 #include "litch_max/classic_chess_search.hpp"
+#include "litch_max/classic_repetition_history.hpp"
 #include "litch_max/classic_chess_evaluation.hpp"
 #include "litch_max/initial_fen.hpp"
 #include "litch_max/duck_chess_search.hpp"
 #include "../../src/classic_chess_move_order.hpp"
+#include "../../src/classic_chess_repetition.hpp"
 #include "../support/allocation_probe.hpp"
 
 namespace {
@@ -882,6 +884,61 @@ void CheckReverseFutility(SearchWorkspace& workspace) {
     }
 }
 
+void CheckPreRootRepetition(SearchWorkspace& workspace) {
+    using litch_max::classic_chess::RepetitionHistory;
+    const auto root = Position(litch_max::INITIAL_FEN);
+    RepetitionHistory twice;
+    Check(twice.TryAddFen(litch_max::INITIAL_FEN) && twice.TryAddFen(litch_max::INITIAL_FEN),
+          "pre-root history accepts two valid occurrences");
+    SearchConfig config;
+    config.maxDepth = 3U;
+    config.repetitionHistory = &twice;
+    const auto repeated = workspace.Run(root, config);
+    Check(repeated.terminal && !repeated.available && repeated.score == 0 && repeated.nodes == 1U,
+          "root third occurrence is terminal draw before move publication");
+
+    RepetitionHistory once;
+    Check(once.TryAddFen(litch_max::INITIAL_FEN), "single prior occurrence loads");
+    config.repetitionHistory = &once;
+    const auto twofold = workspace.Run(root, config);
+    Check(!twofold.terminal && twofold.available,
+          "twofold root occurrence is not adjudicated as a draw");
+
+    const char* mateFen = "7k/6Q1/6K1/8/8/8/8/8 b - - 0 1";
+    const auto mateRoot = Position(mateFen);
+    RepetitionHistory mateHistory;
+    Check(mateHistory.TryAddFen(mateFen) && mateHistory.TryAddFen(mateFen),
+          "checkmate identity can be present in pre-root history");
+    config.repetitionHistory = &mateHistory;
+    const auto mate = workspace.Run(mateRoot, config);
+    Check(mate.terminal && mate.score < 0,
+          "checkmate takes priority over a third-occurrence draw");
+
+    config = SearchConfig{};
+    litch_max::ThinkCandidate ordinarySeed{};
+    Check(workspace.FindImmediateCandidate(root, ordinarySeed, config),
+          "ordinary immediate fallback has a live seed candidate");
+    auto repeatedChild = root;
+    mcumax_position_undo edge{};
+    const mcumax_position_move ordinaryMove{
+        static_cast<uint8_t>((ordinarySeed.fromSquare / 8U) * 16U + ordinarySeed.fromSquare % 8U),
+        static_cast<uint8_t>((ordinarySeed.toSquare / 8U) * 16U + ordinarySeed.toSquare % 8U),
+        static_cast<uint8_t>(ordinarySeed.promotion == 'q' ? MCUMAX_QUEEN :
+        ordinarySeed.promotion == 'r' ? MCUMAX_ROOK : ordinarySeed.promotion == 'b' ? MCUMAX_BISHOP :
+        ordinarySeed.promotion == 'n' ? MCUMAX_KNIGHT : 0U)};
+    Check(mcumax_position_make(&repeatedChild, ordinaryMove, &edge),
+          "seed candidate makes to construct a prior repeated successor");
+    RepetitionHistory childDraw;
+    Check(childDraw.AddKey(litch_max::classic_chess::internal::ComputeRepetitionIdentity(repeatedChild).key) &&
+          childDraw.AddKey(litch_max::classic_chess::internal::ComputeRepetitionIdentity(repeatedChild).key),
+          "two prior occurrences of seed successor load");
+    config.repetitionHistory = &childDraw;
+    litch_max::ThinkCandidate avoidingSeed{};
+    Check(workspace.FindImmediateCandidate(root, avoidingSeed, config) &&
+          (avoidingSeed.fromSquare != ordinarySeed.fromSquare || avoidingSeed.toSquare != ordinarySeed.toSquare),
+          "early seed avoids a move that completes a historical third occurrence");
+}
+
 } // namespace
 
 int main() {
@@ -901,6 +958,7 @@ int main() {
     CheckFixedWorkspaceSearches();
     CheckCacheEquivalence(workspace);
     CheckReverseFutility(workspace);
+    CheckPreRootRepetition(workspace);
     std::printf("[CLASSIC_SEARCH] failures=%d\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

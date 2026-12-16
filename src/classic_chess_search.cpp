@@ -73,7 +73,8 @@ struct ClassicState {
     mcumax_position position{};
     SearchConfig config{};
     SearchResult completed{};
-    std::array<Frame, MAX_PLY> frames{};
+    // Search and quiescence return before indexing a frame at the final ply.
+    std::array<Frame, MAX_PLY - 1U> frames{};
     bool stopped = false;
     // Nonzero only inside the complete hypothetical-pass subtree. Bounds,
     // move-cache traffic and killer writes are disabled until it unwinds.
@@ -148,9 +149,18 @@ struct ClassicState {
             (!checked || mcumax_position_any_legal(&position));
     }
 
+    bool RepetitionDraw(const uint8_t ply) {
+        const auto* history = halfmoves[ply] < ply ? nullptr : config.repetitionHistory;
+        if (!repetition.Repeated(ply, hypotheticalRoot, history)) return false;
+        const bool checked = mcumax_position_is_check(&position, position.side);
+        // Checkmate takes priority over repetition. The common non-check path
+        // avoids an extra legal-move generation.
+        return !checked || mcumax_position_any_legal(&position);
+    }
+
     int Quiescence(int alpha, const int beta, const uint8_t ply, const uint8_t quietCheckDepth) {
         if (!Visit()) return 0;
-        if (repetition.Repeated(ply, hypotheticalRoot) || internal::DeadMaterial(position)) return 0;
+        if (RepetitionDraw(ply) || internal::DeadMaterial(position)) return 0;
         const bool checked = mcumax_position_is_check(&position, position.side);
         if (FiftyMoveDraw(ply, checked)) return 0;
         if (ply == MAX_PLY - 1U) {
@@ -158,7 +168,9 @@ struct ClassicState {
             ++horizonNodes;
             return LeafScore(ply);
         }
-        const bool cacheable = config.quiescenceCache && hypotheticalRoot == 0U && halfmoves[ply] == 0U &&
+        const bool historyIndependent = config.repetitionHistory == nullptr ||
+            config.repetitionHistory->Size() == 0U || halfmoves[ply] < ply;
+        const bool cacheable = config.quiescenceCache && hypotheticalRoot == 0U && historyIndependent && halfmoves[ply] == 0U &&
                                config.cacheMode == CacheMode::Bounds;
         const auto key = repetition.Key(ply);
         const int originalAlpha = alpha;
@@ -212,7 +224,7 @@ struct ClassicState {
     // Include a reply without capture extensions; keep its heuristic leaves
     // out of the Full search cache and ordering.
     int Preliminary(int alpha, const int beta, const uint8_t ply, const uint8_t limit) {
-        if (!Visit() || repetition.Repeated(ply, hypotheticalRoot) || internal::DeadMaterial(position)) return 0;
+        if (!Visit() || RepetitionDraw(ply) || internal::DeadMaterial(position)) return 0;
         const bool checked = mcumax_position_is_check(&position, position.side);
         if (FiftyMoveDraw(ply, checked)) return 0;
         if (ply == limit) {
@@ -298,7 +310,7 @@ struct ClassicState {
                const bool independentHistory) {
         if (depth == 0U) return Quiescence(alpha, beta, ply, 0U);
         if (!Visit()) return 0;
-        if (repetition.Repeated(ply, hypotheticalRoot) || internal::DeadMaterial(position)) return 0;
+        if (RepetitionDraw(ply) || internal::DeadMaterial(position)) return 0;
         const bool checked = mcumax_position_is_check(&position, position.side);
         if (FiftyMoveDraw(ply, checked)) return 0;
         if (ply == MAX_PLY - 1U) {
@@ -413,7 +425,8 @@ struct ClassicState {
             request.minimumDepth <= 1U && depthLimit != 0U;
         for (uint8_t depth = 1U; depth <= depthLimit && !StopRequested();) {
             const int score = preliminaryRoot ? Preliminary(-INFINITY_SCORE, INFINITY_SCORE, 0U, preliminaryDepth) :
-                Search(-INFINITY_SCORE, INFINITY_SCORE, depth, 0U, true);
+                Search(-INFINITY_SCORE, INFINITY_SCORE, depth, 0U,
+                    config.repetitionHistory == nullptr || config.repetitionHistory->Size() == 0U);
             if (stopped || (preliminaryRoot && StopRequested())) break;
             if (frames[0].best.from == MCUMAX_SQUARE_INVALID) {
                 completed.terminal = true;
