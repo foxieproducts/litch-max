@@ -1,4 +1,5 @@
 #include "duck_chess_search_workspace.hpp"
+#include "duck_rook_rank.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -469,6 +470,114 @@ bool SearchState::Stopped() {
     return stats->canceled || (config.maxNodes != 0U && stats->nodesVisited >= config.maxNodes);
 }
 
+namespace {
+bool IsCleanRookEnding(const DuckPosition& p, uint8_t& attackerKing, uint8_t& rook,
+                       uint8_t& loneKing) {
+    if (p.castlingRights != 0U || p.enPassantSquare != DUCK_CHESS_INVALID_SQUARE) return false;
+    uint8_t kings[2]{64U, 64U}, rooks[2]{64U, 64U};
+    uint8_t kingCount[2]{}, rookCount[2]{}, otherCount[2]{};
+    for (uint8_t square = 0U; square < 64U; ++square) {
+        const char piece = p.board[square];
+        if (piece == '\0') continue;
+        const unsigned side = duck_chess_rules_internal::IsWhitePiece(piece) ? 0U : 1U;
+        if (LowerPiece(piece) == 'k') { kings[side] = square; ++kingCount[side]; }
+        else if (LowerPiece(piece) == 'r') { rooks[side] = square; ++rookCount[side]; }
+        else ++otherCount[side];
+    }
+    for (unsigned side = 0; side < 2U; ++side) {
+        if (kingCount[side] == 1U && rookCount[side] == 1U && otherCount[side] == 0U &&
+            kingCount[1U-side] == 1U && rookCount[1U-side] == 0U && otherCount[1U-side] == 0U) {
+            if (p.sideToMove != static_cast<SideToMove>(side)) return false;
+            attackerKing = kings[side]; rook = rooks[side]; loneKing = kings[1U-side];
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TryRookRankDescent(const DuckPosition& root, uint8_t duck,
+                        const DuckChessSearchConfig& config, DuckChessTurn& out,
+                        DuckChessSearchStats& stats, DuckChessSearchCancelCallback cancel,
+                        void* cancelContext, Frame& rootFrame) {
+    if (!(config.continuousAnalysis || config.difficulty >= 11U)) return false;
+    // Reserve enough budget for the worst-case proof pass and an ordinary
+    // shallow root if no certificate is found.
+    if (config.maxNodes != 0U && config.maxNodes < 15000U) return false;
+    if (!duck_chess_rules_internal::IsValidDuck(root, duck)) return false;
+    uint8_t attackerKing, rook, loneKing;
+    if (!IsCleanRookEnding(root, attackerKing, rook, loneKing)) return false;
+    const uint8_t rootRank = RookWinRank(attackerKing, rook, loneKing);
+    if (rootRank == 0U) return false;
+
+    rootFrame.Begin(root, duck, 1U, -INFINITY_SCORE, INFINITY_SCORE);
+    bool complete = true, have = false;
+    uint8_t bestWorst = 255U;
+    uint16_t bestSum = 0xFFFFU;
+    int32_t bestRaw = -INFINITY_SCORE;
+    int32_t bestAdjusted = -INFINITY_SCORE;
+    CompoundMove bestMove;
+    while (rootFrame.Next()) {
+        config.progressObserver.Publish(stats.nodesVisited);
+        if (cancel != nullptr && cancel(cancelContext)) { stats.canceled = true; return false; }
+        if (config.maxNodes != 0U && stats.nodesVisited >= config.maxNodes) { complete = false; break; }
+        ++stats.nodesVisited;
+        ++stats.candidateTurns;
+        const CompoundMove candidate = rootFrame.candidate;
+        if (candidate.capturedKing) { // InspectRoot already prioritizes these.
+            continue;
+        }
+        uint8_t nextAttackerKing = attackerKing, nextRook = rook;
+        if (candidate.from == attackerKing) nextAttackerKing = candidate.to;
+        if (candidate.from == rook) nextRook = candidate.to;
+        uint64_t replies = GenerateDestinations(rootFrame.afterChess, candidate.duck, loneKing);
+        if (replies == 0ULL) continue; // Fowling awards the defender the win.
+        uint8_t worst = 0U;
+        uint16_t sum = 0U;
+        bool valid = true;
+        while (replies != 0ULL) {
+            config.progressObserver.Publish(stats.nodesVisited);
+            if (cancel != nullptr && cancel(cancelContext)) { stats.canceled = true; return false; }
+            if (config.maxNodes != 0U && stats.nodesVisited >= config.maxNodes) { complete = false; break; }
+            ++stats.nodesVisited;
+            const uint8_t to = static_cast<uint8_t>(__builtin_ctzll(replies));
+            replies &= replies - 1ULL;
+            if (to == nextAttackerKing) { valid = false; break; }
+            uint8_t rank = 0U;
+            if (to == nextRook) {
+                rank = Distance(nextAttackerKing, nextRook) == 1 ? 1U : 0U;
+            } else {
+                rank = RookWinRank(nextAttackerKing, nextRook, to);
+            }
+            if (rank == 0U) { valid = false; break; }
+            worst = std::max(worst, rank);
+            sum = static_cast<uint16_t>(sum + rank);
+        }
+        if (!complete) break;
+        if (!valid || worst >= rootRank) continue;
+        const Pieces leaf = PreparePieces(rootFrame.afterChess);
+        const int32_t raw = -Evaluate(rootFrame.afterChess, candidate.duck, leaf);
+        const bool repeatedMove = candidate.from == config.duckRepeatedFrom &&
+            candidate.to == config.duckRepeatedTo && candidate.promotion == '\0';
+        const int32_t adjusted = repeatedMove ? RepeatValue(raw) : raw;
+        if (!have || worst < bestWorst || (worst == bestWorst && sum < bestSum) ||
+            (worst == bestWorst && sum == bestSum && adjusted > bestAdjusted)) {
+            have = true;
+            bestWorst = worst;
+            bestSum = sum;
+            bestRaw = raw;
+            bestAdjusted = adjusted;
+            bestMove = candidate;
+        }
+    }
+    if (!complete || !have) return false;
+    if (!FormatTurn(bestMove, bestRaw, out)) return false;
+    stats.completedDepth = 1U;
+    stats.completed = true;
+    Publish(config, bestMove, 1U, bestRaw, root.sideToMove, stats.nodesVisited);
+    return true;
+}
+} // namespace
+
 bool SearchState::Run(const DuckPosition& root, uint8_t duck,
                       const DuckChessSearchConfig& request, DuckChessTurn& outTurn,
                       DuckChessSearchStats& outStats, DuckChessSearchCancelCallback stop,
@@ -478,6 +587,8 @@ bool SearchState::Run(const DuckPosition& root, uint8_t duck,
     stats = &outStats;
     cancel = stop;
     cancelContext = stopContext;
+    if (TryRookRankDescent(root, duck, config, outTurn, outStats, stop, stopContext, frames[0])) return true;
+    if (outStats.canceled) return false;
     const uint8_t requestedDepth = config.maxDepth != 0U ? config.maxDepth :
         (config.continuousAnalysis ? FRAME_COUNT - 1U : (config.difficulty < 8U ? 1U : 2U));
     const uint8_t depthLimit = std::min<uint8_t>(requestedDepth, FRAME_COUNT - 1U);

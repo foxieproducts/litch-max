@@ -3,6 +3,7 @@
 #include <cstdio>
 
 #include "../../src/duck_chess_search_workspace.hpp"
+#include "../../src/duck_rook_rank.hpp"
 #include <cstdlib>
 
 #include "litch_max/chess_notation.hpp"
@@ -57,6 +58,11 @@ struct Observe {
         return self.completedNodes != 0U && self.stats->nodesVisited >= self.completedNodes + self.extraNodes;
     }
 };
+struct CancelAfterCalls { uint32_t calls = 0U; uint32_t limit = 0U; };
+bool CancelAfter(void* context) {
+    auto& value = *static_cast<CancelAfterCalls*>(context);
+    return ++value.calls >= value.limit;
+}
 bool Same(const ThinkCandidate& candidate, const DuckChessTurn& turn) {
     UciMove move;
     return TryFormatUciMove(candidate.fromSquare, candidate.toSquare, candidate.promotion, move) &&
@@ -393,6 +399,66 @@ void TestRookConfinementComponents() {
           center.inwardEscapes == 0U, "central king has no inward steps");
 }
 
+void TestRookRankProof(DuckChessAnalysisWorkspace& workspace) {
+    using namespace duck_chess_rules_internal;
+    constexpr char FEN[] = "K4R2/6k1/8/8/8/8/8/8 w - - 0 1";
+    constexpr uint8_t DUCK = 1U;
+    DuckPosition root;
+    Check(ParseDuckPosition(FEN, root), "rank fixture parses");
+    const uint8_t rootRank = duck_chess_search_internal::RookWinRank(0U, 5U, 14U);
+    Check(rootRank == 24U, "fixture has certified positive rank");
+    DuckChessSearchConfig config;
+    config.workspace = &workspace;
+    config.difficulty = 11U;
+    config.maxDepth = 1U;
+    config.maxNodes = 200000U;
+    DuckChessTurn result;
+    DuckChessSearchStats stats;
+    Check(FindBestDuckChessTurn(FEN, DUCK, config, result, stats) && stats.completed &&
+          stats.completedDepth == 1U && !result.capturedKing && stats.nodesVisited > 1U,
+          "complete root rank pass selects a nonterminal turn");
+    DuckChessMoveResult moved;
+    Check(TryApplyDuckMove(FEN, DUCK, result.chessMove.CStr(), moved), "rank-selected move applies");
+    DuckPosition child;
+    Check(ParseDuckPosition(moved.resultingFen.CStr(), child), "rank child parses");
+    uint8_t attackingKing = 64U, rook = 64U;
+    for (uint8_t s = 0; s < 64U; ++s) {
+        if (child.board[s] == 'K') attackingKing = s;
+        if (child.board[s] == 'R') rook = s;
+    }
+    const uint8_t loneKing = 14U;
+    uint64_t replies = GenerateDestinations(child, result.duckDestination, loneKing);
+    Check(replies != 0ULL, "selected proof does not fowl the defender");
+    bool checkedReply = false;
+    while (replies != 0ULL) {
+        const uint8_t to = static_cast<uint8_t>(__builtin_ctzll(replies));
+        replies &= replies - 1ULL;
+        Check(to != attackingKing, "certified reply cannot capture attacking king");
+        const uint8_t rank = to == rook ? 1U :
+            duck_chess_search_internal::RookWinRank(attackingKing, rook, to);
+        Check(rank != 0U && rank < rootRank, "every legal king reply descends strictly in rank");
+        checkedReply = true;
+    }
+    Check(checkedReply, "at least one legal rank response checked");
+
+    config.maxNodes = 200000U;
+    CancelAfterCalls cancel{0U, 70U};
+    Check(!FindBestDuckChessTurn(FEN, DUCK, config, result, stats, &CancelAfter, &cancel) &&
+          stats.canceled && stats.completedDepth == 0U,
+          "cancellation during rank pass publishes no partial turn");
+
+    config.maxNodes = 4096U;
+    DuckChessTurn strong, ordinary;
+    DuckChessSearchStats strongStats, ordinaryStats;
+    const bool strongHasMove = FindBestDuckChessTurn(FEN, DUCK, config, strong, strongStats);
+    config.difficulty = 10U;
+    const bool ordinaryHasMove = FindBestDuckChessTurn(FEN, DUCK, config, ordinary, ordinaryStats);
+    Check(strongHasMove == ordinaryHasMove && strongStats.nodesVisited == ordinaryStats.nodesVisited &&
+          (!strongHasMove || (strong.chessMove.View() == ordinary.chessMove.View() &&
+                             strong.duckDestination == ordinary.duckDestination && strong.score == ordinary.score)),
+          "low node cap falls back to unchanged search");
+}
+
 void TestSliderCaptureTransitions(DuckChessAnalysisWorkspace& workspace) {
     using namespace duck_chess_rules_internal;
     struct Fixture { const char* fen; const char* move; const char* king; SideToMove lone; };
@@ -561,6 +627,7 @@ int main() {
     TestLoneKingGeometry();
     TestSingleRookMirrors(workspace);
     TestRookConfinementComponents();
+    TestRookRankProof(workspace);
     TestSliderCaptureTransitions(workspace);
     TestEndgameRepeatPreference(workspace);
     std::puts("continuous Duck production search passed");
