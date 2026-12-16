@@ -42,6 +42,10 @@ if(BUILD_TESTING)
         COMMAND test_duck_rook_rank_data --check
             "${CMAKE_CURRENT_SOURCE_DIR}/src/duck_rook_rank_data.inc")
 
+    add_executable(test_duck_rook_policy tools/duck_rook/verify.cpp)
+    target_link_libraries(test_duck_rook_policy PRIVATE litch_max::litch_max)
+    add_test(NAME duck_rook_policy COMMAND test_duck_rook_policy)
+
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME nnue_network_embedding
