@@ -92,7 +92,9 @@ struct Pieces {
     uint64_t occupied[2]{};
     int32_t whiteMaterial = 0;
     uint8_t king[2]{64U, 64U};
+    uint8_t rook[2]{64U, 64U};
     uint8_t loneSide = 2U;
+    bool loneRookEnding = false;
     // Each potential king step has either no required interposition (64),
     // one required square, or no possible interposition (65).
     uint8_t escapeTo[8]{};
@@ -161,7 +163,7 @@ Pieces PreparePieces(const DuckPosition& position) {
             ++counts[side];
             switch (LowerPiece(piece)) {
                 case 'k': pieces.king[side] = static_cast<uint8_t>(index); break;
-                case 'r': ++rooks[side]; break;
+                case 'r': ++rooks[side]; pieces.rook[side] = static_cast<uint8_t>(index); break;
                 case 'q': ++queens[side]; break;
                 case 'b': ++bishops[side]; break;
                 default: break;
@@ -179,6 +181,7 @@ Pieces PreparePieces(const DuckPosition& position) {
             (counts[enemy] == 4 && rooks[enemy] == 2 && bishops[enemy] == 1);
         if (counts[side] != 1 || pieces.king[side] >= 64 || pieces.king[enemy] >= 64 || !supported) continue;
         pieces.loneSide = static_cast<uint8_t>(side);
+        pieces.loneRookEnding = counts[enemy] == 2U && rooks[enemy] == 1U;
         const uint8_t from = pieces.king[side];
         const int row = from / 8, col = from % 8;
         for (int dr = -1; dr <= 1; ++dr) for (int df = -1; df <= 1; ++df) {
@@ -205,7 +208,7 @@ int EscapeCount(const Pieces& pieces, uint8_t duck) {
     return escapes;
 }
 
-int EndgamePressure(const Pieces& pieces, uint8_t duck) {
+int EndgamePressure(const DuckPosition& position, const Pieces& pieces, uint8_t duck) {
     const unsigned side = pieces.loneSide;
     const uint8_t king = pieces.king[side];
     const int row = king / 8, col = king % 8;
@@ -213,8 +216,41 @@ int EndgamePressure(const Pieces& pieces, uint8_t duck) {
     const int corner = std::min(row, 7 - row) + std::min(col, 7 - col);
     const int approach = Distance(king, pieces.king[1U - side]);
     const int escapes = EscapeCount(pieces, duck);
-    return 140 * (3 - edge) + 40 * (6 - corner) + 90 * (8 - escapes) +
+    int pressure = 140 * (3 - edge) + 40 * (6 - corner) + 90 * (8 - escapes) +
         45 * (7 - approach) - (approach == 1 ? 600 : 0);
+    if (pieces.loneRookEnding) {
+        const int centerDistance = std::min(std::min(Distance(king, 27U), Distance(king, 28U)),
+                                            std::min(Distance(king, 35U), Distance(king, 36U)));
+        unsigned inwardEscapes = 0;
+        for (unsigned i = 0; i < pieces.escapeCount; ++i) {
+            const uint8_t to = pieces.escapeTo[i];
+            if (to == duck || pieces.shield[i] == duck) continue;
+            const int nextCenterDistance = std::min(std::min(Distance(to, 27U), Distance(to, 28U)),
+                                                    std::min(Distance(to, 35U), Distance(to, 36U)));
+            inwardEscapes += nextCenterDistance < centerDistance;
+        }
+        // The rook's actual attack rays determine which inward king steps
+        // survive mandatory Duck relocation. Reward the attacker for removing
+        // those central escapes, not for a rook/king distance by itself.
+        pressure -= static_cast<int>(inwardEscapes) * 110;
+        DuckPosition loneTurn = position;
+        loneTurn.sideToMove = side == 0U ? SideToMove::White : SideToMove::Black;
+        const uint64_t kingMoves = GenerateDestinations(loneTurn, duck, king);
+        const bool rookHanging = pieces.rook[1U - side] < 64U &&
+            (kingMoves & (1ULL << pieces.rook[1U - side])) != 0ULL;
+        if (!rookHanging) {
+            const int dr = row - static_cast<int>(pieces.king[1U - side] / 8U);
+            const int df = col - static_cast<int>(pieces.king[1U - side] % 8U);
+            const int ar = dr < 0 ? -dr : dr, af = df < 0 ? -df : df;
+            const int manhattan = ar + af;
+            pressure += 4 * (14 - manhattan);
+            // A safe king two orthogonal steps away can cover the inward
+            // squares while leaving the rook on its barrier.
+            if (((ar == 2 && af == 0) || (ar == 0 && af == 2)) && centerDistance > 0)
+                pressure += 36;
+        }
+    }
+    return pressure;
 }
 
 SideAnalysis Analyze(const DuckPosition& position, uint8_t duck, const Pieces& pieces) {
@@ -254,7 +290,7 @@ int32_t Evaluate(const DuckPosition& position, uint8_t duck, const Pieces& piece
     int32_t score = material * 10 + current.moves * 3 - other.moves * 4 +
         current.bestCapture - other.bestCapture * 2 - (other.kingCapture ? (pieces.loneSide < 2U ? 180 : 10000) : 0);
     if (pieces.loneSide < 2U) {
-        score += (static_cast<unsigned>(position.sideToMove) == pieces.loneSide ? -1 : 1) * EndgamePressure(pieces, duck);
+        score += (static_cast<unsigned>(position.sideToMove) == pieces.loneSide ? -1 : 1) * EndgamePressure(position, pieces, duck);
     }
     return score;
 }

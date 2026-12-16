@@ -334,6 +334,27 @@ void TestLoneKingGeometry() {
     }
 }
 
+void TestSingleRookMirrors(DuckChessAnalysisWorkspace& workspace) {
+    DuckChessSearchConfig config;
+    config.workspace = &workspace;
+    config.maxDepth = 1U;
+    config.maxNodes = 100000U;
+    DuckChessSearchStats stats;
+    DuckChessTurn a, b;
+    Check(FindBestDuckChessTurn("7k/8/8/8/8/8/4R3/K7 w - - 0 1", Square("d4"), config, a, stats),
+          "white rook conversion root completes");
+    Check(FindBestDuckChessTurn("7k/3r4/8/8/8/8/8/K7 b - - 0 1", Square("e5"), config, b, stats),
+          "black rook conversion mirror completes");
+    Check(a.score == b.score && !a.capturedKing && !b.capturedKing,
+          "single-rook conversion score mirrors across colors");
+    ParsedUciMove aMove;
+    Check(TryParseUciMove(a.chessMove.CStr(), aMove), "rook move parses");
+    DuckChessMoveResult applied;
+    Check(TryApplyDuckMove("7k/8/8/8/8/8/4R3/K7 w - - 0 1", Square("d4"), a.chessMove.CStr(), applied) &&
+          a.duckDestination < 64U && a.duckDestination != Square("d4"),
+          "rook conversion preserves complete-turn legality");
+}
+
 void TestSliderCaptureTransitions(DuckChessAnalysisWorkspace& workspace) {
     using namespace duck_chess_rules_internal;
     struct Fixture { const char* fen; const char* move; const char* king; SideToMove lone; };
@@ -500,6 +521,7 @@ int main() {
     TestEvaluationAcrossDuckPlacements(workspace);
     TestTerminalAndFowled(workspace);
     TestLoneKingGeometry();
+    TestSingleRookMirrors(workspace);
     TestSliderCaptureTransitions(workspace);
     TestEndgameRepeatPreference(workspace);
     std::puts("continuous Duck production search passed");
