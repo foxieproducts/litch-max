@@ -302,6 +302,25 @@ void CheckHistory(SearchWorkspace& work) {
           "Rust checkmate takes priority over a third-occurrence draw");
     config.repetitionHistory = nullptr;
     config = Config(8);
+    config.maxDepth = 5U;
+    config.reversibleHalfmoves = 20U;
+    const auto orderedWithoutHistory = Run(work, root, config);
+    RepetitionHistory irrelevant;
+    uint64_t irrelevantKey = 0U;
+    Check(TryRepetitionKey("7k/8/8/8/8/8/8/K7 w - - 0 1", irrelevantKey) &&
+          irrelevant.AddKey(irrelevantKey), "unreachable history key is valid but unrelated to search roots");
+    config.repetitionHistory = &irrelevant;
+    const auto orderedWithHistory = Run(work, root, config);
+    Check(orderedWithoutHistory.available && orderedWithHistory.available &&
+          Same(orderedWithoutHistory.move, orderedWithHistory.move) &&
+          orderedWithoutHistory.score == orderedWithHistory.score &&
+          orderedWithoutHistory.completedDepth == orderedWithHistory.completedDepth &&
+          orderedWithoutHistory.nodes == orderedWithHistory.nodes &&
+          orderedWithHistory.cacheOrderHits == orderedWithoutHistory.cacheOrderHits &&
+          orderedWithHistory.cacheOrderHits > 0U,
+          "irrelevant pre-root history preserves Rust TT move ordering and matched search work");
+    config.repetitionHistory = nullptr;
+    config = Config(8);
     const auto cached = Run(work, root, config);
     Check(cached.cacheOrderHits > 0 && cached.reversibleBoundRefusals > 0 && cached.cacheCutoffs == 0,
           "reversible nonzero-clock paths retain ordering while refusing history-dependent cutoffs");

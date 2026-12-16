@@ -202,8 +202,8 @@ private:
         return !nullRoot && config.cacheMode != CacheMode::Disabled && table.Probe(key, hit);
     }
     void Store(uint64_t key, int depth, int score, int alpha, int beta, uint16_t best, int eval, uint8_t ply) {
-        if (nullRoot || config.cacheMode == CacheMode::Disabled || stopped || HistoryRelevant(ply)) return;
-        Bound bound = score <= alpha ? Bound::Upper : score >= beta ? Bound::Lower : Bound::Exact;
+        if (nullRoot || config.cacheMode == CacheMode::Disabled || stopped) return;
+        const Bound bound = score <= alpha ? Bound::Upper : score >= beta ? Bound::Lower : Bound::Exact;
         table.Store(key, bound, depth, ScoreToTt(score, ply), score > alpha ? best : 0U, eval);
     }
     bool Generate(mcumax_position_iterator& iterator, bool tactical, Move& move) {
@@ -345,7 +345,7 @@ int Search::Quiescence(int alpha, int beta, uint8_t ply, unsigned stackLeft) {
     top = frame.start;
     if (stopped) return 0;
     if (checked && played == 0U) best = -MATE + ply;
-    if (config.quiescenceCache && !HistoryRelevant(ply) && stackHitsAtEntry == result.stackLimitedNodes) {
+    if (config.quiescenceCache && stackHitsAtEntry == result.stackLimitedNodes) {
         Store(key, 0, best, originalAlpha, beta, bestMove, eval, ply);
     }
     return best;
