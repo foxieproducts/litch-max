@@ -355,6 +355,44 @@ void TestSingleRookMirrors(DuckChessAnalysisWorkspace& workspace) {
           "rook conversion preserves complete-turn legality");
 }
 
+void TestRookConfinementComponents() {
+    using namespace duck_chess_rules_internal;
+    DuckPosition position;
+    duck_chess_search_internal::RookConfinementMetrics unguarded, guarded;
+    Check(ParseDuckPosition("7k/7R/8/8/8/8/8/K7 b - - 0 1", position) &&
+          duck_chess_search_internal::InspectRookConfinement(position, Square("a4"), unguarded) &&
+          !unguarded.rookSafe, "adjacent unprotected rook is marked unsafe");
+    Check(ParseDuckPosition("7k/7R/6K1/8/8/8/8/8 b - - 0 1", position) &&
+          duck_chess_search_internal::InspectRookConfinement(position, Square("a4"), guarded) &&
+          guarded.rookSafe, "supporting king guards rook from the lone king");
+
+    Check(ParseDuckPosition("7k/8/8/8/8/8/4R3/K7 b - - 0 1", position), "inward escape fixture parses");
+    bool foundEqualEscapeDifferentInward = false;
+    for (uint8_t a = 0; a < 64 && !foundEqualEscapeDifferentInward; ++a) {
+        if (!IsValidDuck(position, a)) continue;
+        duck_chess_search_internal::RookConfinementMetrics first;
+        if (!duck_chess_search_internal::InspectRookConfinement(position, a, first)) continue;
+        for (uint8_t b = static_cast<uint8_t>(a + 1U); b < 64; ++b) {
+            if (!IsValidDuck(position, b)) continue;
+            duck_chess_search_internal::RookConfinementMetrics second;
+            if (!duck_chess_search_internal::InspectRookConfinement(position, b, second)) continue;
+            if (first.escapes == second.escapes && first.inwardEscapes != second.inwardEscapes) {
+                foundEqualEscapeDifferentInward = true;
+                break;
+            }
+        }
+    }
+    Check(foundEqualEscapeDifferentInward, "inward confinement separates positions with equal total escapes");
+    Check(ParseDuckPosition("7R/8/8/8/k7/8/8/K7 b - - 0 1", position), "edge king fixture parses");
+    duck_chess_search_internal::RookConfinementMetrics edge;
+    Check(duck_chess_search_internal::InspectRookConfinement(position, Square("d4"), edge) &&
+          edge.inwardEscapes > 0U, "a-file king has legal steps toward center");
+    Check(ParseDuckPosition("R7/8/8/8/3k4/8/8/7K b - - 0 1", position), "center king fixture parses");
+    duck_chess_search_internal::RookConfinementMetrics center;
+    Check(duck_chess_search_internal::InspectRookConfinement(position, Square("e5"), center) &&
+          center.inwardEscapes == 0U, "central king has no inward steps");
+}
+
 void TestSliderCaptureTransitions(DuckChessAnalysisWorkspace& workspace) {
     using namespace duck_chess_rules_internal;
     struct Fixture { const char* fen; const char* move; const char* king; SideToMove lone; };
@@ -522,6 +560,7 @@ int main() {
     TestTerminalAndFowled(workspace);
     TestLoneKingGeometry();
     TestSingleRookMirrors(workspace);
+    TestRookConfinementComponents();
     TestSliderCaptureTransitions(workspace);
     TestEndgameRepeatPreference(workspace);
     std::puts("continuous Duck production search passed");
