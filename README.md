@@ -14,14 +14,14 @@ See the illuminated board and companion app on the Foxie Products site. [Meet Li
 | Play the opening or finish a pawn ending offline | The Classic opening book contains 408 positions with verified legal replies. With two kings and a pawn, a 24 KiB bitbase gives an exact win-or-draw result for eligible positions. [Opening book](tools/engine_knowledge/generate_opening_book.md) · [King-and-pawn probe](include/litch_max/classic_chess_kpk.hpp) |
 | Ask for a hint and keep playing | A board or phone worker can publish a legal candidate, refine it, and stop when its deadline arrives or the position changes. Classic search budgets stack space before descending another ply. [Search limits](src/classic_chess_rust_search.cpp) · [Phone hint worker](https://github.com/foxieproducts/litch/tree/main/app/native/litch_hint) |
 | Run the same weights on different hardware | The 1.0.6 board uses scalar inference. The optional ESP32-S3 vector kernels check their arithmetic against the scalar result before use. A host with two execution lanes can also opt into parallel Classic search. [S3 kernels and measurements](docs/hardware_and_search.md#esp32-s3-vector-kernels) · [Parallel search](docs/parallel_classic_search.md) |
-| Reproduce a board decision on a desktop | The UCI match runner can give the engine the same position, policy and measured node budget. It reproduced all 10,735 post-opening Litch-Max moves from the Stockfish 19 match. [Match conditions](#classic-playing-strength) · [UCI tooling](https://github.com/foxieproducts/litch/tree/main/tools/uci) |
+| Reproduce a board decision on a desktop | The UCI match runner can give the engine the same position, policy and measured node budget. It reproduced all 10,735 post-opening Litch-Max moves from the earlier one-minute Stockfish 19 study. [Match conditions](#classic-playing-strength) · [UCI tooling](https://github.com/foxieproducts/litch/tree/main/tools/uci) |
 
-Estimates for the first ten board levels range from 342 to 1,311 on the Lucas Chess novice scale. At Level 11 the board-calibrated engine measured 2,516 on Stockfish 19’s nominal scale and 2,651 on Stockfish 17.1’s. [Opponents, clocks and confidence intervals](#classic-playing-strength)
+Estimates for the first ten board levels range from 342 to 1,311 on the Lucas Chess novice scale. LITCH firmware 1.0.6 gives Classic Level 11 up to 11 seconds on the board. At the corresponding fixed work limit, 36 desktop games against strength-limited Stockfish 19 gave an estimate of about **2,480 on its nominal scale** (95% interval 2,365–2,614). The earlier one-minute studies measured 2,516 against Stockfish 19 and 2,651 against Stockfish 17.1. [Opponents, clocks and confidence intervals](#classic-playing-strength)
 
 ## Litch-Max 1.1.0 release notes
 
 - Surprise, motherducker. Your skeletons went to chess school.
-- Classic Level 11 measured **2,516 on Stockfish 19’s nominal Elo scale** in desktop games using a single 240 MHz ESP32-S3 worker’s one-minute search allowance. In a separate match, 1.1.0 scored 51 wins, 21 draws and no losses against the shipped 1.0.0 engine. [Playing strength and test conditions](#classic-playing-strength)
+- Classic Level 11 can choose a move offline in up to 11 seconds on the board. The connected app can complete the same search faster. In an earlier match at one-minute board budgets, 1.1.0 scored 51 wins, 21 draws and no losses against the shipped 1.0.0 engine. [Playing strength and test conditions](#classic-playing-strength)
 
 ## Engine credits
 
@@ -83,7 +83,13 @@ For a microcontroller build, see the [hardware and search tuning guide](docs/har
 
 ## Classic playing strength
 
-The Level 11 estimate is **2,516 Elo** (95% interval **2,437–2,601**) on Stockfish 19’s nominal strength scale. Litch-Max won 158 games, drew 32 and lost 32. With Stockfish 17.1 the estimate was **2,651** (2,582–2,721). Each desktop match used the same 111 openings with colors reversed and a 253,266-node allowance per Litch-Max move, calibrated on the S3 at the 60-second setting. Stockfish had one second per move, one thread and 64 MiB of hash. The current search reproduced all 10,735 Litch-Max moves played after the supplied openings in the Stockfish 19 match. A human tournament rating would need games calibrated to that pool. [Opponent results and measurement method](https://github.com/foxieproducts/litch/blob/main/docs/release/litch_firmware_1.0.6.md#what-the-stockfish-ratings-mean)
+### Firmware 1.0.6 · 11-second limit
+
+Classic Level 11 scored 19 wins, 5 draws and 12 losses across 18 openings played in both colors. The desktop matches used a board-calibrated limit of 67,759 nodes per move against Stockfish 19 set to 2,200, 2,400 or 2,600. The estimate of about **2,480** (95% interval 2,365–2,614) applies to that opponent’s nominal scale. Stockfish had one second per move, one thread and 64 MiB of hash. [Match conditions](https://github.com/foxieproducts/litch/blob/main/tools/elo/README.md)
+
+### Earlier one-minute study
+
+The earlier Level 11 estimate was **2,516 Elo** (95% interval **2,437–2,601**) on Stockfish 19’s nominal strength scale. Litch-Max won 158 games, drew 32 and lost 32. With Stockfish 17.1 the estimate was **2,651** (2,582–2,721). Each desktop match used the same 111 openings with colors reversed and a 253,266-node allowance per Litch-Max move, calibrated on the S3 at the 60-second setting. Stockfish had one second per move, one thread and 64 MiB of hash. The current search reproduced all 10,735 Litch-Max moves played after the supplied openings in the Stockfish 19 match. A human tournament rating would need games calibrated to that pool. [Opponent results and measurement method](https://github.com/foxieproducts/litch/blob/main/docs/release/litch_firmware_1.0.6.md#what-the-stockfish-ratings-mean)
 
 On the 240 MHz Litch development S3, Litch-Max 1.1.0 completed a median of 9.5 plies at a 30-second move limit and 11 plies at a 60-second limit across the same six positions. Litch-Max 1.0.0 completed 6. Median move times were 29.750, 47.420 and 60.017 seconds respectively. The 1.1.0 firmware’s first ten CPU levels returned their moves in 9–48 ms at the median for each level. Its separate novice calibration against Lucas Chess opponents ranged from 342 at Level 1 to 1,311 at Level 10. [Board measurements and memory guide](docs/hardware_and_search.md)
 
