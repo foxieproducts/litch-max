@@ -39,7 +39,14 @@ cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure --no-tests=error
 ```
 
-In a CMake project, add this directory with `add_subdirectory` and link `litch_max::litch_max`. Set `BUILD_TESTING=OFF` when you only need the library. PlatformIO can use the included [library manifest](library.json).
+In a CMake project, add this directory with `add_subdirectory` and link `litch_max::litch_max`. Set `BUILD_TESTING=OFF` when you only need the library. The target supplies the public include directories and C++17 requirement.
+
+```cmake
+add_subdirectory(lib/litch-max)
+target_link_libraries(my_app PRIVATE litch_max::litch_max)
+```
+
+Replace `my_app` with the name of your existing executable or library target.
 
 ## Choosing the Classic engine
 

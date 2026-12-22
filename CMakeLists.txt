@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(litch_max VERSION 1.1.0 LANGUAGES C CXX)
+# Aggregate terms for the library and the bundled engine sources.
+set(LITCH_MAX_LICENSE_EXPRESSION "MPL-2.0 AND MIT AND LicenseRef-micro-Max-Public-Domain")
 
 file(GLOB LITCH_MAX_SOURCES CONFIGURE_DEPENDS "src/*.cpp")
 set(MCU_MAX_SOURCES
