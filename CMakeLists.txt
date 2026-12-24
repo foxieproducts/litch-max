@@ -13,7 +13,7 @@ add_library(litch_max STATIC ${LITCH_MAX_SOURCES} ${MCU_MAX_SOURCES})
 add_library(litch_max::litch_max ALIAS litch_max)
 target_compile_features(litch_max PUBLIC cxx_std_17 PRIVATE c_std_11)
 # Keep the measured scorer optimization local to its translation unit.
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
     set_property(SOURCE src/classic_chess_evaluation.cpp APPEND PROPERTY
         COMPILE_OPTIONS "$<$<NOT:$<CONFIG:Debug>>:-O3>")
 elseif(MSVC)
@@ -24,7 +24,6 @@ set_target_properties(litch_max PROPERTIES C_EXTENSIONS OFF CXX_EXTENSIONS OFF)
 target_include_directories(litch_max PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/vendor/mcu-max/src"
-    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/foxie_embedded/include"
 )
 
 option(LITCH_MAX_BUILD_EXAMPLES "Build the Classic and Duck chess examples" OFF)
@@ -35,8 +34,11 @@ if(LITCH_MAX_BUILD_EXAMPLES)
     endforeach()
 endif()
 
-include(CTest)
-if(BUILD_TESTING)
+# A parent project enabling its own tests should not inherit our host tools.
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    include(CTest)
+endif()
+if(BUILD_TESTING AND CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     add_executable(test_duck_rook_rank_data tools/duck_rook/generate.cpp)
     target_compile_features(test_duck_rook_rank_data PRIVATE cxx_std_17)
     target_compile_definitions(test_duck_rook_rank_data PRIVATE DUCK_ROOK_VERIFY_PRODUCTION_HEADER=1)
@@ -72,6 +74,7 @@ if(BUILD_TESTING)
             continuous_duck_search
             duck_chess_rules
             duck_metadata_guards
+            notation_text
             historical_state)
         add_executable(test_${suite} "test/test_${suite}/test_main.cpp")
         target_link_libraries(test_${suite} PRIVATE litch_max::litch_max)
@@ -115,7 +118,7 @@ if(BUILD_TESTING)
         target_compile_features(test_${suite} PRIVATE c_std_11)
         set_target_properties(test_${suite} PROPERTIES C_EXTENSIONS OFF)
         target_include_directories(test_${suite} PRIVATE vendor/mcu-max/src)
-        if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
             target_compile_options(test_${suite} PRIVATE -Wall -Wextra -Werror)
         endif()
         add_test(NAME ${suite} COMMAND test_${suite})

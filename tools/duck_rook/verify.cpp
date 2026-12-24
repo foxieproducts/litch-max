@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "../../src/duck_chess_rules_internal.hpp"
+#include "../../src/bitboard.hpp"
 #include "../../src/duck_rook_rank.hpp"
 #include "litch_max/chess_notation.hpp"
 #include "litch_max/duck_chess_search.hpp"
@@ -48,7 +49,7 @@ bool HasWinningWitness(const uint8_t king, const uint8_t rook,
     for (const uint8_t from : {king, rook}) {
         uint64_t moves = GenerateDestinations(root, oldDuck, from);
         while (moves != 0U) {
-            const uint8_t to = static_cast<uint8_t>(__builtin_ctzll(moves));
+            const uint8_t to = bitboard::FirstSquare(moves);
             moves &= moves - 1U;
             ParsedUciMove move{};
             move.fromSquare = from;
@@ -66,7 +67,7 @@ bool HasWinningWitness(const uint8_t king, const uint8_t rook,
                 if (replies == 0U) continue; // Fowling awards the defender a win.
                 bool allRepliesLose = true;
                 while (replies != 0U) {
-                    const uint8_t reply = static_cast<uint8_t>(__builtin_ctzll(replies));
+                    const uint8_t reply = bitboard::FirstSquare(replies);
                     replies &= replies - 1U;
                     if (reply == nextKing) {
                         allRepliesLose = false;
@@ -94,7 +95,7 @@ bool RankOneIsImmediate(const uint8_t king, const uint8_t rook,
     for (const uint8_t from : {king, rook}) {
         uint64_t moves = GenerateDestinations(root, duck, from);
         while (moves != 0U) {
-            const uint8_t to = static_cast<uint8_t>(__builtin_ctzll(moves));
+            const uint8_t to = bitboard::FirstSquare(moves);
             moves &= moves - 1U;
             ParsedUciMove move{};
             move.fromSquare = from;
@@ -210,7 +211,7 @@ bool CheckPublicSample(const uint8_t king, const uint8_t rook,
         return false;
     }
     while (replies != 0U) {
-        const uint8_t reply = static_cast<uint8_t>(__builtin_ctzll(replies));
+        const uint8_t reply = bitboard::FirstSquare(replies);
         replies &= replies - 1U;
         if (reply == nextKing) {
             std::fprintf(stderr, "attacking king capturable at rank %u\n", expectedRank);

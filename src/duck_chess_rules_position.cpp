@@ -157,10 +157,16 @@ void ClearRookRightAt(DuckPosition& position,
     }
 }
 
-bool AppendCounter(DuckChessFen& fen, const uint32_t value) {
-    fxe::FixedString<16> text;
-    return text.Format("%lu", static_cast<unsigned long>(value)) &&
-           fen.Append(text.View());
+bool AppendCounter(DuckChessFen& fen, uint32_t value) {
+    // A uint32_t needs at most ten decimal digits, including UINT32_MAX.
+    char digits[10];
+    char* const end = digits + sizeof(digits);
+    char* first = end;
+    do {
+        *--first = static_cast<char>('0' + value % 10U);
+        value /= 10U;
+    } while (value != 0U);
+    return fen.Append({first, static_cast<std::size_t>(end - first)});
 }
 
 bool AppendPlacement(const DuckPosition& position, DuckChessFen& outFen) {

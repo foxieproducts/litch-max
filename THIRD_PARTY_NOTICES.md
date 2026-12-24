@@ -16,9 +16,12 @@ The [complete MIT notice](vendor/mcu-max/LICENSE) ships with the vendored librar
 
 Litch-Max 1.1.0 uses the trained h128-v4-i8 network from Jan Blaha's ESP32 Rust Chess. It ports the NNUE inference and optional PIE arithmetic, iterative search, static exchange evaluation, move scoring and history, late-move reduction table, transposition table and lone-king endgame evaluation to C++. The upstream MIT grant expressly includes the network. The search and evaluation descend from Timmy6942025's tinychess and Folkert van Heusden's Dog. Retain both original MIT notices with redistributed source, binaries and weights. [Pinned sources and network identity](vendor/esp32-rust-chess/README.md) · [Jan Blaha’s original MIT notice](vendor/esp32-rust-chess/LICENSE) · [Folkert van Heusden’s original MIT notice](vendor/esp32-rust-chess/LICENSE-tinychess)
 
-## Foxie embedded utilities
+## Historical reference sources
 
-The `fixed_string.hpp` and `format.hpp` headers under [third_party/foxie_embedded](third_party/foxie_embedded/) are copyright Foxie Products, LLC and distributed under [MPL 2.0](LICENSE).
+The frozen [opening-book baseline](tools/engine_knowledge/historical/baseline/) retains
+the original Foxie embedded headers under [MPL 2.0](LICENSE). They are copyright
+Foxie Products, LLC. The library and its public headers build independently of
+that historical snapshot.
 
 ## Optional generator dependency
 

@@ -39,7 +39,7 @@ cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure --no-tests=error
 ```
 
-In a CMake project, add this directory with `add_subdirectory` and link `litch_max::litch_max`. Set `BUILD_TESTING=OFF` when you only need the library. The target supplies the public include directories and C++17 requirement.
+In a CMake project, add this directory with `add_subdirectory` and link `litch_max::litch_max`. The target supplies both public include directories and the C++17 requirement. The host test suite is only configured for a standalone build.
 
 ```cmake
 add_subdirectory(lib/litch-max)
@@ -47,6 +47,10 @@ target_link_libraries(my_app PRIVATE litch_max::litch_max)
 ```
 
 Replace `my_app` with the name of your existing executable or library target.
+
+The engine needs C11 and C++17. For a manual build, compile the C++ files in `src/` and the C files `mcu-max.c` and `mcu-max-position.c` in `vendor/mcu-max/src/`. Include `include/` and `vendor/mcu-max/src/`. Neither Cortex nor Foxie embedded headers are required.
+
+`UciMove` and `DuckChessFen` own null-terminated C buffers. Copying either value copies its text. `CStr()` and `View()` borrow the value's storage. A move holds up to five characters, including a promotion suffix, and a Duck FEN holds up to 159. Check `Assign()` and `Append()` for overflow. Rebuild consumers when upgrading from the previous embedded string aliases, since their binary layout changed.
 
 ## Choosing the Classic engine
 

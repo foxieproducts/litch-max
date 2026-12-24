@@ -2,14 +2,11 @@
 
 #include <cstdint>
 
-#include "foxie_embedded/fixed_string.hpp"
-#include "litch_max/fen_constants.hpp"
+#include "litch_max/duck_chess_fen.hpp"
 
 namespace litch_max {
 
 inline constexpr uint8_t DUCK_CHESS_INVALID_SQUARE = 255U;
-
-using DuckChessFen = fxe::FixedString<FEN_BUFFER_CAPACITY>;
 
 struct DuckChessMoveResult {
     DuckChessFen resultingFen;

@@ -81,10 +81,10 @@ struct SearchConfig {
 #if defined(ESP_PLATFORM) || defined(ARDUINO) || defined(__XTENSA__)
 #error "The extended Classic recursion profile requires a mobile or native worker stack"
 #endif
-    // The caller provides a large native worker stack. Only the Rust port uses
-    // the larger recursion allowance. SearchWorkspace and the table stay fixed.
-    bool extendedMobileRecursion = false;
 #endif
+    // Keep the public layout identical across library and consumer builds.
+    // Only an engine built with LITCH_MAX_MOBILE_RECURSION honors this request.
+    bool extendedMobileRecursion = false;
 };
 
 struct SearchResult {

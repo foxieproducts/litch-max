@@ -3,6 +3,7 @@
 #include <cstdio>
 
 #include "../../src/duck_chess_search_workspace.hpp"
+#include "../../src/bitboard.hpp"
 #include "../../src/duck_rook_rank.hpp"
 #include <cstdlib>
 
@@ -283,7 +284,7 @@ int EnumeratedEscapes(const duck_chess_rules_internal::DuckPosition& root, uint8
     uint64_t moves = GenerateDestinations(root, duck, king);
     int count = 0;
     while (moves) {
-        const auto to = static_cast<uint8_t>(__builtin_ctzll(moves));
+        const auto to = bitboard::FirstSquare(moves);
         moves &= moves - 1U;
         ParsedUciMove move;
         move.fromSquare = king;
@@ -431,7 +432,7 @@ void TestRookRankProof(DuckChessAnalysisWorkspace& workspace) {
     Check(replies != 0ULL, "selected proof does not fowl the defender");
     bool checkedReply = false;
     while (replies != 0ULL) {
-        const uint8_t to = static_cast<uint8_t>(__builtin_ctzll(replies));
+        const uint8_t to = bitboard::FirstSquare(replies);
         replies &= replies - 1ULL;
         Check(to != attackingKing, "certified reply cannot capture attacking king");
         const uint8_t rank = to == rook ? 1U :
@@ -523,9 +524,9 @@ int QueenFixtureLeaf(const duck_chess_rules_internal::DuckPosition& p, uint8_t d
     auto analyze = [&](DuckPosition pos, int& moves, int& capture, bool& kingCapture) {
         for (uint8_t from = 0; from < 64; ++from) {
             uint64_t dest = GenerateDestinations(pos, duck, from);
-            moves += __builtin_popcountll(dest);
+            moves += bitboard::Count(dest);
             while (dest) {
-                const auto to = static_cast<uint8_t>(__builtin_ctzll(dest));
+                const auto to = bitboard::FirstSquare(dest);
                 dest &= dest - 1U;
                 if (to == kings[1U - static_cast<unsigned>(pos.sideToMove)]) kingCapture = true;
                 if (LowerPiece(pos.board[to]) == 'q') capture = 900;

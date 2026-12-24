@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <foxie_embedded/fixed_string.hpp>
+#include "litch_max/uci_move.hpp"
 
 namespace litch_max {
 
@@ -9,10 +9,6 @@ enum class SideToMove : uint8_t {
     White = 0,
     Black = 1,
 };
-
-// UCI move strings are 4 chars for normal moves and 5 with promotion (e7e8q).
-// Keep a little slack for safety and a null terminator.
-using UciMove = fxe::FixedString<8>;
 
 // Search-thread-only scalar publication. The receiver must outlive the search
 // and its cleanup; this does not expose the mutable engine to observers.

@@ -1,4 +1,5 @@
 #include "duck_chess_search_workspace.hpp"
+#include "bitboard.hpp"
 #include "duck_rook_rank.hpp"
 
 #include <algorithm>
@@ -264,13 +265,13 @@ SideAnalysis Analyze(const DuckPosition& position, uint8_t duck, const Pieces& p
     const unsigned side = static_cast<unsigned>(position.sideToMove);
     uint64_t sources = pieces.occupied[side];
     while (sources != 0U) {
-        const auto from = static_cast<uint8_t>(__builtin_ctzll(sources));
+        const auto from = bitboard::FirstSquare(sources);
         sources &= sources - 1U;
         uint64_t destinations = GenerateDestinations(position, duck, from);
-        result.moves += static_cast<uint16_t>(__builtin_popcountll(destinations));
+        result.moves += static_cast<uint16_t>(bitboard::Count(destinations));
         destinations &= pieces.occupied[1U - side];
         while (destinations != 0ULL) {
-            const uint8_t to = static_cast<uint8_t>(__builtin_ctzll(destinations));
+            const uint8_t to = bitboard::FirstSquare(destinations);
             destinations &= destinations - 1ULL;
             result.kingCapture = result.kingCapture || position.board[to] == enemyKing;
             result.bestCapture = std::max(result.bestCapture, PieceValue(position.board[to]));
@@ -349,7 +350,7 @@ RootStatus InspectRoot(const DuckPosition& position, uint8_t duck,
         uint64_t destinations = GenerateDestinations(position, duck, from);
         haveMove = haveMove || destinations != 0ULL;
         while (destinations != 0ULL) {
-            const auto to = static_cast<uint8_t>(__builtin_ctzll(destinations));
+            const auto to = bitboard::FirstSquare(destinations);
             destinations &= destinations - 1ULL;
             if (position.board[to] != king) continue;
             const char piece = LowerPiece(position.board[from]);
@@ -539,7 +540,7 @@ bool TryRookRankDescent(const DuckPosition& root, uint8_t duck,
             if (cancel != nullptr && cancel(cancelContext)) { stats.canceled = true; return false; }
             if (config.maxNodes != 0U && stats.nodesVisited >= config.maxNodes) { complete = false; break; }
             ++stats.nodesVisited;
-            const uint8_t to = static_cast<uint8_t>(__builtin_ctzll(replies));
+            const uint8_t to = bitboard::FirstSquare(replies);
             replies &= replies - 1ULL;
             if (to == nextAttackerKing) { valid = false; break; }
             uint8_t rank = 0U;
@@ -731,7 +732,7 @@ bool FindImmediateDuckChessTurn(const char* fen, const uint8_t duck,
     for (uint8_t from = 0U; from < 64U; ++from) {
         uint64_t destinations = GenerateDestinations(root, duck, from);
         while (destinations != 0ULL) {
-            const uint8_t to = static_cast<uint8_t>(__builtin_ctzll(destinations));
+            const uint8_t to = bitboard::FirstSquare(destinations);
             destinations &= destinations - 1ULL;
             ParsedUciMove move;
             move.fromSquare = from;
