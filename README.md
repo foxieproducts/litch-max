@@ -2,6 +2,8 @@
 
 Litch-Max is the portable C and C++ chess engine in the Foxie Litch electronic chessboard. Its 1.1.0 Classic engine pairs alpha-beta search with an **efficiently updatable neural network (NNUE)**. The search explores legal continuations. The network scores the positions it reaches, updating its inputs as pieces move or are captured. Duck chess has its own rules, search and evaluator. The library runs on desktops and microcontrollers without an Arduino or FreeRTOS dependency.
 
+Litch-Max powers [Foxie Litch v3.31](https://github.com/foxieproducts/litch), an electronic chessboard certified as open source hardware by OSHWA ([US002895](https://certification.oshwa.org/us002895.html)). Explore the [board designs](https://github.com/foxieproducts/litch/tree/main/manufacturing_models) or see the [licenses for the engine and its components](#licenses).
+
 Pull requests for the engine, its tests and its documentation are welcome. [Contributing to Litch-Max](CONTRIBUTING.md)
 
 See the illuminated board and companion app on the Foxie Products site. [Meet Litch](https://foxieproducts.com/#litch) · [Board and assembly photos](https://foxieproducts.com/#build) · [Play and Game Review screenshots](https://foxieproducts.com/#features) · [Litchcraft gallery](https://foxieproducts.com/#litchcraft-screenshots) · [Buy a Litch board](https://foxieproducts.com/#buy)
