@@ -18,7 +18,7 @@ See the illuminated board and companion app on the Foxie Products site. [Meet Li
 | Run the same weights on different hardware | The 1.0.6 board uses scalar inference. The optional ESP32-S3 vector kernels check their arithmetic against the scalar result before use. A host with two execution lanes can also opt into parallel Classic search. [S3 kernels and measurements](docs/hardware_and_search.md#esp32-s3-vector-kernels) · [Parallel search](docs/parallel_classic_search.md) |
 | Reproduce a board decision on a desktop | The UCI match runner can give the engine the same position, policy and measured node budget. It reproduced all 10,735 post-opening Litch-Max moves from the earlier one-minute Stockfish 19 study. [Match conditions](#classic-playing-strength) · [UCI tooling](https://github.com/foxieproducts/litch/tree/main/tools/uci) |
 
-Classic Level 11 scored **33 wins, 5 draws and 12 losses** against strength-limited Stockfish 19, for an estimate of **2,580 on Stockfish’s nominal Elo scale**. The [board calibration](https://github.com/foxieproducts/litch/blob/main/docs/release/litch_firmware_1.0.6.md#what-the-stockfish-ratings-mean) corresponds to about 11 seconds per move. Levels 1–10 are designed for more approachable play. Their earlier estimates ranged from 342 to 1,311 on the separate [Lucas Chess novice scale](https://github.com/foxieproducts/litch/blob/main/docs/release/litch_firmware_1.0.6.md#approachable-classic-levels). [All 11 levels and match conditions](#classic-playing-strength)
+Choose one of ten quick practice levels or switch to full search at Level 11. [Find a playing level](#classic-playing-strength)
 
 ## Litch-Max 1.1.0 release notes
 
@@ -96,6 +96,52 @@ For a microcontroller build, see the [hardware and search tuning guide](docs/har
 
 ## Classic playing strength
 
+**Where should I start?** Try Level 1 for a first game or Level 5 for a casual opponent. If you’re winning comfortably, go up a level or two. Level 10 gives you the toughest quick game. Pick Level 11 when you want the full engine.
+
+| Level | Suggested practice | Lucas Chess estimate |
+|---:|---|---:|
+| 1 | Playing your first game | 340 |
+| 2 | Spotting undefended pieces | 480 |
+| 3 | Seeing what happens after a move | 520 |
+| 4 | Checking whether a capture is safe | 580 |
+| 5 | Playing a casual game | 700 |
+| 6 | Practicing short tactics | 860 |
+| 7 | Finding threats before they land | 940 |
+| 8 | Playing with fewer easy chances | 1,020 |
+| 9 | Preparing for the toughest quick game | 1,160 |
+| 10 | The strongest quick opponent | 1,310 |
+
+We calibrated Levels 1–10 with **78 games per level** against two Lucas Chess novice opponents. These rounded estimates help you choose a game. Nearby levels overlap, and the numbers don’t translate directly to a human rating. [Novice results](https://github.com/foxieproducts/litch/blob/main/tools/elo/classic_strength_1_1.json) · [Match method](https://github.com/foxieproducts/litch/blob/main/tools/elo/README.md#novice-opposition)
+
+Levels 1–2 look at LITCH’s next move. Starting at Level 3, LITCH also considers your reply. Within each group, higher levels are less likely to substitute a random legal move. Hints and Coaching use the best move the engine has found so far, independently of that substitution. Across Levels 1–10, median reply times ranged from **9 to 48 milliseconds** in a [six-position board test](https://github.com/foxieproducts/litch/blob/main/docs/release/litch_firmware_1.0.6.md#approachable-classic-levels).
+
+**Level 11 is a big jump.** It switches to full search and can think for up to 11 seconds per move on the board. A connected phone can finish sooner. With a desktop search budget calibrated to that setting, Litch-Max 1.1.0 scored **33 wins, 5 draws and 12 losses** against strength-limited Stockfish 19. That gives an estimate of **2,580 on Stockfish’s nominal scale** (95% paired bootstrap interval 2,480–2,690). This is a different scale from the one used for Levels 1–10.
+
+<details>
+<summary>How we calibrated Levels 1–10</summary>
+
+Each level played 39 opening positions with both colors against two Irina personalities using Lucas Chess’s published settings. The opponent pairs were chosen in advance to bracket the intended difficulty. The intervals below reflect variation across opening pairs and assume the published opponent ratings are fixed. We rounded the estimates to the nearest ten and the interval endpoints outward.
+
+| Level | Lucas Chess opponents | Paired 95% interval |
+|---:|---|---:|
+| 1 | Wolf / Lion | 290–400 |
+| 2 | Lion / Rat | 420–550 |
+| 3 | Snake / Bear | 450–580 |
+| 4 | Bear / Crocodile | 520–650 |
+| 5 | Crocodile / Hippo | 610–780 |
+| 6 | Hippo / Rhino | 790–940 |
+| 7 | Rhino / Shark | 880–990 |
+| 8 | Shark / Bulldog | 940–1,110 |
+| 9 | Bulldog / Knight | 1,100–1,230 |
+| 10 | Eagle / Steven | 1,240–1,380 |
+
+[Production settings](https://github.com/foxieproducts/litch/blob/main/include/modules/vs_cpu_difficulty.hpp) · [Opponent selection](https://github.com/foxieproducts/litch/blob/main/tools/elo/novice_ladder.py) · [Measured results](https://github.com/foxieproducts/litch/blob/main/tools/elo/classic_strength_1_1.json)
+
+</details>
+
+<details>
+<summary>Stockfish 19 match results and limits for all 11 levels</summary>
+
 **Litch-Max 1.1.0 vs. Stockfish 19**
 
 We played **550 desktop games**, 50 at each Classic level. [Litch-Max 1.1.0](https://github.com/foxieproducts/litch-max/tree/6e62ec332c37b4cc27baa3d45bef63b6d0d0a403) played each of 25 openings with both colors at each level. [Stockfish 19](https://stockfishchess.org/blog/2026/stockfish-19/) used one thread, 64 MiB of hash cleared before each game and one second per move. We replayed all 550 games to check move legality and results.
@@ -123,6 +169,8 @@ We used the board’s Classic CPU policy. Levels 1–2 had limits of 256 nodes a
 The Level 11 estimate assumes the sampled openings represent play and the nominal opponent settings are comparable. A more conservative bound using the same paired-score method as Levels 1–10 gives **2,350–3,150**. That method assumes independent opening pairs, bounds the average score by ±√(ln(40)/50) and converts the score bounds to the opponent’s Elo scale.
 
 [Match tools and board calibration](https://github.com/foxieproducts/litch/blob/main/tools/elo/README.md) · [Board timings and novice opponents](https://github.com/foxieproducts/litch/blob/main/docs/release/litch_firmware_1.0.6.md#approachable-classic-levels)
+
+</details>
 
 <details>
 <summary>Earlier Level 11 results and the original 1.0.0 calibration</summary>
